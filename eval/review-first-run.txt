@@ -1,0 +1,129 @@
+# 修規則之前第一次執行，時區 Asia/Taipei
+  ✗ 全形冒號
+     得到 ["spend",0,"TWD","路易莎咖啡",false] 應為 ["spend",350,"TWD","路易莎咖啡"]
+  ✗ 全形冒號加餘額
+     得到 "不是交易通知" 應為 ["spend",120,"TWD"]
+  ✗ 全形逗號後接日期
+     得到 ["spend",0,"TWD","全聯",false] 應為 ["spend",350,"TWD","全聯"]
+  ✗ 半形逗號後接日期
+     得到 "不是交易通知" 應為 ["spend",350,"TWD"]
+  ✗ 泰銖
+     得到 ["spend",350,"TWD","BIG C",true] 應為 ["spend",350,"THB","BIG C"]
+  ✗ 英鎊
+     得到 ["spend",12.4,"TWD","TESCO",true] 應為 ["spend",12.4,"GBP","TESCO"]
+  ✗ 日元寫法
+     得到 "不是交易通知" 應為 ["spend",2000,"JPY"]
+  ✗ 人民幣
+     得到 ["spend",88,"TWD","",true] 應為 ["spend",88,"CNY"]
+  ✗ 台幣寫在外幣前
+     得到 ["spend",650,"TWD","",true] 應為 ["spend",20,"USD"]
+  ✗ 分期，每期在前
+     得到 ["spend",1000,"TWD","",false] 應為 ["spend",12000,"TWD"]
+  ✗ 分期入帳
+     得到 ["income",1000,"TWD","",true] 應為 ["spend",1000,"TWD"]
+  ✗ 預授權
+     得到 ["spend",1500,"TWD","台灣中油",true] 應為 ["spend",1500,"TWD","台灣中油",true]
+  ✗ 預授權取消
+     得到 ["spend",1500,"TWD",""] 應為 null
+  ✗ 部分退款
+     得到 ["refund",1000,"TWD","",false] 應為 ["refund",300,"TWD"]
+  ✗ 說明文字提到取消交易
+     得到 ["refund",500,"TWD","全聯",true] 應為 ["spend",500,"TWD","全聯"]
+  ✗ 說明文字提到驗證碼
+     得到 "驗證碼" 應為 ["spend",500,"TWD","全聯"]
+  ✗ 折抵後金額
+     得到 ["spend",0,"TWD","",false] 應為 ["spend",450,"TWD"]
+  ✗ 優惠後付款
+     得到 "不是交易通知" 應為 ["spend",85,"TWD"]
+  ✗ 電信帳單已扣款
+     得到 "帳單提醒" 應為 ["spend",599,"TWD"]
+  ✗ 繳信用卡
+     得到 ["spend",8420,"TWD","",true] 應為 ["transfer",8420,"TWD"]
+  ✗ 繳卡費
+     得到 ["spend",8420,"TWD","",true] 應為 ["transfer",8420,"TWD"]
+  ✗ 英文通知
+     得到 ["spend",320,"TWD","STARBUCKS on card ending 4321",true] 應為 ["spend",320,"TWD","STARBUCKS"]
+  ✗ 付款提醒
+     得到 ["spend",390,"TWD",""] 應為 null
+審查集單則 48 則：通過 25/48
+  ✗ 同店一分鐘內連買兩次，內容一字不差
+     得到 [1,false] 應為 [2,true]
+  ✗ 兩秒內重送，剛好跨過兩分鐘的界線
+     得到 [2,false] 應為 [1,false]
+  ✗ 兩家銀行都沒寫店名
+     得到 [1,false] 應為 [2,true]
+  ✗ 同店同金額但卡片不同
+     得到 [1,false] 應為 [2,true]
+  ✗ 銀行通知晚二十分鐘，內文沒寫時間
+     得到 [2,false] 應為 [2,true]
+  ✗ 兩杯飲料，兩邊各兩則
+     得到 [1,false] 應為 [2,true]
+  ✗ 附近有別家同金額，仍要併到對的那筆
+     得到 [3,true] 應為 [2,false]
+審查集連續 12 則：通過 5/12
+
+# 同一份程式，時區 UTC（模擬 Apps Script 專案時區不是台北）
+  ✗ 全形冒號
+     得到 ["spend",0,"TWD","路易莎咖啡",false] 應為 ["spend",350,"TWD","路易莎咖啡"]
+  ✗ 全形冒號加餘額
+     得到 "不是交易通知" 應為 ["spend",120,"TWD"]
+  ✗ 全形逗號後接日期
+     得到 ["spend",0,"TWD","全聯",false] 應為 ["spend",350,"TWD","全聯"]
+  ✗ 半形逗號後接日期
+     得到 "不是交易通知" 應為 ["spend",350,"TWD"]
+  ✗ 泰銖
+     得到 ["spend",350,"TWD","BIG C",true] 應為 ["spend",350,"THB","BIG C"]
+  ✗ 英鎊
+     得到 ["spend",12.4,"TWD","TESCO",true] 應為 ["spend",12.4,"GBP","TESCO"]
+  ✗ 日元寫法
+     得到 "不是交易通知" 應為 ["spend",2000,"JPY"]
+  ✗ 人民幣
+     得到 ["spend",88,"TWD","",true] 應為 ["spend",88,"CNY"]
+  ✗ 台幣寫在外幣前
+     得到 ["spend",650,"TWD","",true] 應為 ["spend",20,"USD"]
+  ✗ 分期，每期在前
+     得到 ["spend",1000,"TWD","",false] 應為 ["spend",12000,"TWD"]
+  ✗ 分期入帳
+     得到 ["income",1000,"TWD","",true] 應為 ["spend",1000,"TWD"]
+  ✗ 預授權
+     得到 ["spend",1500,"TWD","台灣中油",true] 應為 ["spend",1500,"TWD","台灣中油",true]
+  ✗ 預授權取消
+     得到 ["spend",1500,"TWD",""] 應為 null
+  ✗ 部分退款
+     得到 ["refund",1000,"TWD","",false] 應為 ["refund",300,"TWD"]
+  ✗ 說明文字提到取消交易
+     得到 ["refund",500,"TWD","全聯",true] 應為 ["spend",500,"TWD","全聯"]
+  ✗ 說明文字提到驗證碼
+     得到 "驗證碼" 應為 ["spend",500,"TWD","全聯"]
+  ✗ 折抵後金額
+     得到 ["spend",0,"TWD","",false] 應為 ["spend",450,"TWD"]
+  ✗ 優惠後付款
+     得到 "不是交易通知" 應為 ["spend",85,"TWD"]
+  ✗ 電信帳單已扣款
+     得到 "帳單提醒" 應為 ["spend",599,"TWD"]
+  ✗ 繳信用卡
+     得到 ["spend",8420,"TWD","",true] 應為 ["transfer",8420,"TWD"]
+  ✗ 繳卡費
+     得到 ["spend",8420,"TWD","",true] 應為 ["transfer",8420,"TWD"]
+  ✗ 英文通知
+     得到 ["spend",320,"TWD","STARBUCKS on card ending 4321",true] 應為 ["spend",320,"TWD","STARBUCKS"]
+  ✗ 付款提醒
+     得到 ["spend",390,"TWD",""] 應為 null
+審查集單則 48 則：通過 25/48
+  ✗ 同店一分鐘內連買兩次，內容一字不差
+     得到 [1,false] 應為 [2,true]
+  ✗ 兩秒內重送，剛好跨過兩分鐘的界線
+     得到 [2,false] 應為 [1,false]
+  ✗ 兩家銀行都沒寫店名
+     得到 [1,false] 應為 [2,true]
+  ✗ 同店同金額但卡片不同
+     得到 [1,false] 應為 [2,true]
+  ✗ 銀行通知晚二十分鐘，內文沒寫時間
+     得到 [2,false] 應為 [2,true]
+  ✗ 銀行通知晚三小時，內文有寫時間
+     得到 [2,false] 應為 [1,false]
+  ✗ 兩杯飲料，兩邊各兩則
+     得到 [1,false] 應為 [2,true]
+  ✗ 附近有別家同金額，仍要併到對的那筆
+     得到 [3,true] 應為 [2,false]
+審查集連續 12 則：通過 4/12

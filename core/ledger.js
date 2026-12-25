@@ -1,0 +1,307 @@
+// 帳本操作：全部是純函式。示範網頁（localStorage）和 Google 試算表後端共用同一份。
+import { parse, mask, clean } from './parse.js';
+import { suggest, learn, shop, ruleKey, CATS } from './classify.js';
+import { splitNotices, sourceOf, pastedAt } from './paste.js';
+import { stampOf, fromTw } from './time.js';
+
+// budgets { 分類: 每月金額 }，rules { 店名裡的字: 分類 }，ignore { 店名鍵: true } 是「這不是固定扣款」
+export const empty = () => ({ v: 1, rows: [], learned: {}, skipped: [], budgets: {}, rules: {}, ignore: {} });
+const MIN = 6e4;
+export const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+export const sameShop = (a, b) => { const x = shop(a), y = shop(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) > 1 && (x.includes(y) || y.includes(x)))); };
+const isWallet = (app) => /^LINE$|^LINE Pay$|錢包|支付|悠遊付|一卡通|全盈|\bpay\b|px ?pay|wallet|icash|ipass/i.test(app);
+
+// 同一次付款常同時收到「行動支付」和「銀行」兩則通知，要併成一筆。
+// 併錯會少記一筆錢，沒併到只是多按一次「不用記」，所以沒有把握就不併，只提醒。
+const alike = (r, t) => r.status !== 'dropped' && r.type === t.type && t.amount > 0 && r.amount === t.amount && r.cur === t.cur;
+function mergeable(r, t, app) {
+  if (r.apps.includes(app) || r.apps.length > 2) return false; // 同一個 App 傳兩則，可能真的買了兩杯
+  const wallets = [r.apps.some(isWallet), isWallet(app)];
+  if (wallets[0] && wallets[1]) return false; // 兩種行動支付不會是同一次付款
+  if (/^\d{4}$/.test(r.card) && /^\d{4}$/.test(t.card) && r.card !== t.card) return false;
+  if (shop(r.merchant) && shop(t.merchant)) return sameShop(r.merchant, t.merchant);
+  return wallets[0] !== wallets[1]; // 有一邊沒寫店名時，只接受「行動支付加銀行」
+}
+export function twin(rows, t, app) {
+  return rows.filter((r) => alike(r, t) && Math.abs(r.at - t.at) <= 5 * MIN && mergeable(r, t, app)).sort((a, b) => Math.abs(a.at - t.at) - Math.abs(b.at - t.at))[0];
+}
+
+// 金鑰外流被灌假通知時的上限，免得試算表大到打不開
+export const MAX_PENDING = 500;
+const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, ...state.skipped].slice(0, 30) });
+
+// how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
+export function ingest(state, msg, now, how = {}) {
+  const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
+  let app = clean(msg.app).slice(0, 20) || '未知來源';
+  const p = parse({ ...msg, at });
+  if (!p.ok) return { state: SKIP(state, at, app, p.why), result: 'skipped', why: p.why };
+  // 銀行也會用 LINE 官方帳號通知。來源要記成銀行，才能和 LINE Pay 那則併在一起
+  if (/^line$/i.test(app)) app = /LINE\s*(?:錢包|Pay|Wallet)/i.test(clean(msg.title)) ? 'LINE' : clean(msg.title).slice(0, 20) || 'LINE';
+  const same = hash([app, clean(msg.title), clean(msg.body), msg.amount || '', msg.merchant || ''].join('|')) + hash(String(p.amount) + app);
+  // 內容一字不差：十秒內是重送，只算一次；超過十秒可能真的又買一次，所以照記並提醒
+  const ago = state.rows.flatMap((r) => r.hash.split(' ')).filter((x) => x.split('.')[0] === same).map((x) => Math.abs(parseInt(x.split('.')[1], 36) - at));
+  if (ago.some((x) => x <= 1e4) && !(how.pasted && !how.timed)) return { state, result: 'repeat' };
+  const h = `${same}.${at.toString(36)}`;
+  const t = how.pasted && !how.timed ? null : twin(state.rows, p, app);
+  if (t) {
+    const merchant = shop(p.merchant).length > shop(t.merchant).length || !t.merchant ? p.merchant || t.merchant : t.merchant;
+    const s = t.status === 'pending' ? suggest(merchant, state.learned, state.rules) : null;
+    const spend = t.type === 'spend' || t.type === 'refund';
+    const row = { ...t, merchant: t.status === 'pending' ? merchant : t.merchant, cat: s && spend ? s.cat : t.cat, how: s ? s.how : t.how, why: s ? s.why : t.why, card: t.card || p.card, apps: [...t.apps, app], hash: `${t.hash} ${h}` };
+    return { state: put(state, row), result: 'merged', id: t.id };
+  }
+  if (state.rows.filter((r) => r.status === 'pending').length >= MAX_PENDING) {
+    const why = `待確認滿 ${MAX_PENDING} 筆，這筆沒有記`;
+    return { state: SKIP(state, at, app, why), result: 'full', why };
+  }
+  const raw = p.sure && msg.amount != null ? '' : mask(`${clean(msg.title)} ${clean(msg.body)}`).slice(0, 300);
+  const double = ago.some((x) => x <= 10 * MIN || how.pasted) || state.rows.some((r) => alike(r, p) && Math.abs(r.at - p.at) <= (r.apps.includes(app) ? 0 : 60 * MIN));
+  const flag = [!p.amount ? '沒有讀到金額' : p.hint || (p.sure ? '' : '金額請再看一眼'), double ? '附近有同金額的一筆，可能重複' : '', how.pasted && !how.timed ? (how.dated ? '通知只寫了日期' : '通知沒寫日期，先當成今天') : ''].filter(Boolean).join('。');
+  const s = suggest(p.merchant, state.learned, state.rules);
+  const id = same + at.toString(36);
+  const row = { id, hash: h, at: p.at, status: 'pending', type: p.type, amount: p.amount, cur: p.cur, merchant: p.merchant, cat: p.type === 'spend' || p.type === 'refund' ? s.cat : '', how: s.how, why: s.why, card: p.card, apps: [app], claim: false, note: '', raw, flag };
+  if (how.pasted && !how.timed) row.noTime = true;
+  return { state: { ...state, rows: [row, ...state.rows] }, result: 'added', id };
+}
+const put = (state, row) => ({ ...state, rows: state.rows.map((r) => (r.id === row.id ? row : r)) });
+
+// 備註可能是電話或訂單編號，只遮像卡號的長度
+const hideCard = (s) => clean(s).replace(/(?<!\d)\d(?:[ .-]?\d){12,18}(?!\d)/g, (m) => '****' + m.replace(/\D/g, '').slice(-4));
+// 分帳：只記別人有誰、還了沒。每人多少由金額算出來，改金額時才不會兜不攏
+export function tidySplit(s) {
+  const p = s && Array.isArray(s.people) ? s.people.slice(0, 19).map((x) => ({ name: clean(x && x.name).slice(0, 12), paid: !!x && x.paid === true })) : [];
+  return p.length ? { people: p } : null;
+}
+// 除不盡的零頭算自己的，台幣不會出現小數
+export function shares(r) {
+  const n = r.type === 'spend' && r.split ? r.split.people.length : 0;
+  const unit = r.cur === 'TWD' || r.cur === 'JPY' || r.cur === 'KRW' ? 1 : 100;
+  const each = n ? Math.floor((r.amount * unit) / (n + 1)) / unit : 0;
+  return { each, mine: Math.round((r.amount - each * n) * 100) / 100 };
+}
+// 這一筆真正算我花的錢，退款是負的
+export const cost = (r) => (r.type === 'refund' ? -r.amount : shares(r).mine);
+export function owed(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    if (r.status !== 'done' || r.type !== 'spend' || !r.split) continue;
+    const { each } = shares(r);
+    r.split.people.forEach((p, i) => {
+      if (p.paid || !each) return;
+      const k = `${p.name}|${r.cur}`, o = by.get(k) || { name: p.name, cur: r.cur, total: 0, items: [] };
+      o.total = Math.round((o.total + each) * 100) / 100;
+      o.items.push({ id: r.id, i, merchant: r.merchant, at: r.at, each });
+      by.set(k, o);
+    });
+  }
+  return [...by.values()].map((o) => ({ ...o, items: o.items.sort((a, b) => a.at - b.at) })).sort((a, b) => (a.cur === 'TWD' ? 0 : 1) - (b.cur === 'TWD' ? 0 : 1) || b.total - a.total);
+}
+
+const TYPES = ['spend', 'refund', 'transfer', 'income'];
+export function tidy(patch) {
+  const o = {};
+  if ('merchant' in patch) o.merchant = mask(patch.merchant).slice(0, 30);
+  if ('note' in patch) o.note = hideCard(patch.note).slice(0, 80);
+  if ('cat' in patch) o.cat = clean(patch.cat).slice(0, 10);
+  if ('claim' in patch) o.claim = patch.claim === true;
+  if (TYPES.includes(patch.type)) o.type = patch.type;
+  if ('amount' in patch) { const n = Math.round(Number(patch.amount) * 100) / 100; if (n > 0 && n <= 1e8) { o.amount = n; o.flag = ''; } }
+  if (Number(patch.at) > 0) o.at = Number(patch.at);
+  if ('noTime' in patch) o.noTime = patch.noTime === true;
+  if ('split' in patch) o.split = tidySplit(patch.split);
+  return o;
+}
+
+// 確認後就刪掉通知原文，只留下帳目需要的欄位
+export function confirm(state, id, patch) {
+  const r = state.rows.find((x) => x.id === id);
+  if (!r) return { state, error: '找不到這一筆，可能已經處理過了' };
+  const fix = tidy(patch || {});
+  // 填了讀不懂的金額要擋下來，不能默默沿用舊金額
+  if (patch && 'amount' in patch && !('amount' in fix)) return { state, error: '金額要大於 0' };
+  const row = { ...r, ...fix, status: 'done', raw: '', flag: '' };
+  if (!(row.amount > 0)) return { state, error: '先填金額' };
+  const counts = row.type === 'spend' || row.type === 'refund';
+  if (counts && !row.cat) return { state, error: '先選一個分類' };
+  if (!counts) row.cat = '';
+  const changed = r.status !== 'done' || r.cat !== row.cat || r.merchant !== row.merchant;
+  const next = { ...put(state, row), learned: counts && changed ? learn(state.learned, row.merchant, row.cat) : state.learned };
+  return { state: resuggest(next, state) };
+}
+// 學到新習慣或改了規則後，其他待確認的也跟著更新。
+// 只動「分類還是當初系統猜的那個」的列，使用者在試算表裡自己改過的不碰
+export function resuggest(state, before) {
+  if (state.learned === before.learned && state.rules === before.rules) return state;
+  let hit = false;
+  const rows = state.rows.map((r) => {
+    if (r.status !== 'pending' || (r.type !== 'spend' && r.type !== 'refund')) return r;
+    if (suggest(r.merchant, before.learned, before.rules).cat !== r.cat) return r;
+    const s = suggest(r.merchant, state.learned, state.rules);
+    if (s.cat === r.cat && s.how === r.how && s.why === r.why) return r;
+    hit = true;
+    return { ...r, cat: s.cat, how: s.how, why: s.why };
+  });
+  return hit ? { ...state, rows } : state;
+}
+export const drop = (state, id) => ({ state: { ...state, rows: state.rows.map((r) => (r.id === id ? { ...r, status: 'dropped', raw: '' } : r)) } });
+export function addManual(state, patch, now) {
+  const p = tidy(patch);
+  if (!p.amount) return { state, error: '先填金額' };
+  const id = 'm' + hash(`${now}${p.amount}${p.merchant}`) + now.toString(36);
+  const s = suggest(p.merchant, state.learned, state.rules);
+  return { state: { ...state, rows: [{ id, hash: id, at: now, status: 'pending', type: 'spend', cur: 'TWD', merchant: '', cat: s.cat, how: s.how, why: s.why, card: '', apps: ['手動'], claim: false, note: '', raw: '', flag: '', ...p }, ...state.rows] }, id };
+}
+
+// 統計只算台幣；外幣另外列出，不亂套匯率。month 從 0 起算
+export function summary(rows, year, month) {
+  const a = fromTw(year, month + 1, 1), b = fromTw(year, month + 2, 1);
+  const R = rows.filter((r) => r.status === 'done' && r.at >= a && r.at < b && (r.type === 'spend' || r.type === 'refund'));
+  const cats = {}, foreign = {};
+  let total = 0, claim = 0;
+  for (const r of R) {
+    const v = cost(r);
+    if (r.cur !== 'TWD') { foreign[r.cur] = (foreign[r.cur] || 0) + v; continue; }
+    if (r.claim) { claim += v; continue; } // 代墊會拿回來，不算自己的花費
+    total += v;
+    cats[r.cat] = (cats[r.cat] || 0) + v;
+  }
+  const cent = (n) => Math.round(n * 100) / 100; // 小數相加會有誤差
+  Object.keys(foreign).forEach((c) => { foreign[c] = cent(foreign[c]); });
+  Object.keys(cats).forEach((c) => { cats[c] = cent(cats[c]); });
+  return { total: cent(total), claim: cent(claim), foreign, count: R.length, cats: Object.entries(cats).sort((x, y) => y[1] - x[1]) };
+}
+// 貼上時會被當成公式的要擋；店名像「1-2」或「0012」也要擋，不然會變成日期或掉了零
+const cell = (v, text) => { let s = String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' '); if ((/^[=+\-@"]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) || (text && /^(?:0\d|\d+[-/]\d)/.test(s))) s = "'" + s; return s; };
+export const TYPE_NAME = { spend: '支出', refund: '退款', transfer: '轉帳', income: '收入' };
+export function tsv(rows) {
+  return [['時間', '類型', '店家', '分類', '幣別', '金額', '報帳', '備註'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? '是' : '', r.note])].map((r) => r.map((v, i) => cell(v, i === 2 || i === 3 || i === 7)).join('\t')).join('\n');
+}
+
+// CSV 給 Excel 和其他記帳工具用。開頭的 BOM 讓 Excel 認出是 UTF-8，不然中文會變亂碼
+export function csv(rows) {
+  const q = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`}${p.paid ? '已還' : '未還'}`).join('、') : '');
+  const text = [2, 3, 8, 9];
+  return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
+}
+
+// 貼上一大段文字，逐則處理。每一則的結果都要回報，不能默默丟掉
+export function pasteAll(state, text, now) {
+  let s = state;
+  const log = [];
+  for (const body of splitNotices(text)) {
+    const when = pastedAt(clean(body), now);
+    const r = ingest(s, { app: sourceOf(body), title: '', body, at: when ? when.at : now }, now, { pasted: true, dated: !!when, timed: !!when && when.timed });
+    s = r.state;
+    const row = r.id && s.rows.find((x) => x.id === r.id);
+    log.push({ result: r.result, why: r.why || '', id: r.id || '', amount: row ? row.amount : 0, merchant: row ? row.merchant : '' });
+  }
+  return { state: s, log };
+}
+// 對帳補進來的。編號由帳單內容算出，同一份帳單貼兩次、在兩台裝置各貼一次，都不會重複
+export function addLines(state, lines, now) {
+  let rows = state.rows, n = 0;
+  const seen = new Set(rows.map((r) => r.id));
+  let left = MAX_PENDING - rows.filter((r) => r.status === 'pending').length;
+  for (const l of Array.isArray(lines) ? lines.slice(0, 1000) : []) {
+    const p = tidy({ merchant: l.desc, amount: Math.abs(Number(l.amount)), at: l.at }), id = clean(l.id).slice(0, 40);
+    if (!id || seen.has(id) || !p.amount || !p.at || left <= 0) continue;
+    seen.add(id); left--; n++;
+    const s = suggest(p.merchant, state.learned, state.rules);
+    rows = [{ id, hash: id, status: 'pending', type: Number(l.amount) < 0 ? 'refund' : 'spend', cur: 'TWD', cat: s.cat, how: s.how, why: s.why, card: '', apps: ['帳單'], claim: false, note: '', raw: '', noTime: true, ...p, flag: '帳單補的，日期可能是入帳日' }, ...rows];
+  }
+  return { state: n ? { ...state, rows } : state, n, full: left <= 0 };
+}
+
+// 復原確認時，那次學到的習慣也要退回。只有習慣還停在那次確認後的樣子才退，之後又改過就不動
+export function counts(o) {
+  const out = {};
+  if (o && typeof o === 'object' && !Array.isArray(o)) for (const [c, n] of Object.entries(o)) if (c !== '__proto__' && Number.isFinite(n) && n > 0) out[clean(c).slice(0, 10)] = n;
+  return out;
+}
+function forget(learned, habit) {
+  const key = habit && shop(habit.name);
+  if (!key || !Object.prototype.hasOwnProperty.call(learned, key)) return learned;
+  const before = counts(habit.before), had = Object.keys(before).length > 0;
+  const after = learn(had ? { [key]: before } : {}, habit.name, clean(habit.cat))[key];
+  if (JSON.stringify(after) !== JSON.stringify(learned[key])) return learned;
+  const next = { ...learned };
+  if (had) next[key] = before; else delete next[key];
+  return next;
+}
+
+// 新規則是使用者剛剛講的話，要立刻算數，所以和它衝突的舊習慣要拿掉
+export function setRule(state, word, cat) {
+  const w = ruleKey(word), rules = { ...state.rules };
+  if (!w || w === '__proto__') return { state, error: '先填店名裡會出現的字' };
+  if (!cat) { delete rules[w]; return { state: resuggest({ ...state, rules }, state), dropped: 0 }; }
+  if (!CATS.includes(cat)) return { state, error: '先選一個分類' };
+  if (!Object.prototype.hasOwnProperty.call(rules, w) && Object.keys(rules).length >= 200) return { state, error: '規則最多 200 條' };
+  rules[w] = cat;
+  const old = Object.entries(state.learned), keep = old.filter(([k, c]) => !k.includes(w) || Object.entries(c).sort((x, y) => y[1] - x[1])[0][0] === cat);
+  return { state: resuggest({ ...state, rules, learned: keep.length === old.length ? state.learned : Object.fromEntries(keep) }, state), dropped: old.length - keep.length };
+}
+// 規則和習慣可以單獨匯出，分享給別人時不會帶到任何一筆帳
+export const exportLearned = (state) => JSON.stringify({ app: 'beep-rules', v: 1, rules: state.rules, learned: state.learned }, null, 1);
+export function importLearned(state, data) {
+  if (!data || data.app !== 'beep-rules') return { state, error: '這不是嗶一筆的規則檔' };
+  const rules = { ...state.rules }, learned = { ...state.learned };
+  let n = 0;
+  for (const [w, c] of Object.entries(data.rules || {}).slice(0, 200)) { const k = ruleKey(w); if (k && k !== '__proto__' && CATS.includes(c)) { rules[k] = c; n++; } }
+  for (const [w, c] of Object.entries(data.learned || {}).slice(0, 5000)) {
+    const k = shop(w), v = Object.fromEntries(Object.entries(counts(c)).filter(([x]) => CATS.includes(x)));
+    if (k && k !== '__proto__' && Object.keys(v).length) { learned[k] = v; n++; }
+  }
+  return n ? { state: resuggest({ ...state, rules, learned }, state), n } : { state, error: '檔案裡沒有可以用的規則' };
+}
+
+// 介面能做的所有操作都從這裡進來，前後端行為才會一致
+export function apply(state, op, a, now) {
+  if (op === 'confirm') return confirm(state, a.id, a.patch);
+  if (op === 'drop') return drop(state, a.id);
+  if (op === 'add') return addManual(state, a.patch || {}, now);
+  if (op === 'paste') return pasteAll(state, a.text, now);
+  if (op === 'lines') return addLines(state, a.lines, now);
+  if (op === 'fix') {
+    // 金額和帳單不同：改成帳單的數字，但仍然要使用者確認
+    const r = state.rows.find((x) => x.id === a.id), p = tidy({ amount: a.amount });
+    if (!r || !p.amount) return { state, error: '沒辦法改這一筆' };
+    return { state: put(state, { ...r, amount: p.amount, cur: 'TWD', status: 'pending', flag: `已改成帳單的金額，原本記的是 ${r.cur === 'TWD' ? '' : r.cur + ' '}${r.amount.toLocaleString('en-US')}` }) };
+  }
+  if (op === 'paid') {
+    const r = state.rows.find((x) => x.id === a.id);
+    if (!r || !r.split || !r.split.people[a.i]) return { state, error: '找不到這個人' };
+    return { state: put(state, { ...r, split: { people: r.split.people.map((p, i) => (i === a.i ? { ...p, paid: a.on === true } : p)) } }) };
+  }
+  if (op === 'budget') {
+    const n = Math.round(Number(a.amount)), b = { ...state.budgets };
+    if (!CATS.includes(a.cat) || !(n >= 0 && n <= 1e7)) return { state, error: '預算要填 0 以上的數字' };
+    if (n) b[a.cat] = n; else delete b[a.cat];
+    return { state: { ...state, budgets: b } };
+  }
+  if (op === 'rule') return setRule(state, a.word, a.cat);
+  if (op === 'habit') {
+    const key = String(a.key || ''), next = { ...state.learned };
+    if (!Object.prototype.hasOwnProperty.call(next, key)) return { state, error: '找不到這個習慣' };
+    if (CATS.includes(a.cat)) next[key] = { [a.cat]: 1 }; else delete next[key];
+    return { state: resuggest({ ...state, learned: next }, state) };
+  }
+  if (op === 'ignore') {
+    const g = { ...state.ignore }, k = shop(a.name);
+    if (!k || k === '__proto__') return { state, error: '沒有店名' };
+    if (a.on) g[k] = true; else delete g[k];
+    return { state: { ...state, ignore: g } };
+  }
+  if (op === 'learned') return importLearned(state, a.data);
+  if (op === 'ingest') return ingest(state, a.msg || {}, now);
+  if (op === 'undo') {
+    // 復原只還原那一筆；用傳回的舊資料，但一樣要經過欄位整理
+    const o = a.row || {}, r = state.rows.find((x) => x.id === o.id);
+    if (!r || !['pending', 'done', 'dropped'].includes(o.status)) return { state, error: '沒辦法復原' };
+    // 舊資料沒有的新欄位要明確還原成沒有，不然復原後分帳還留著
+    const row = { ...r, ...tidy({ split: null, noTime: false, ...o }), cur: /^[A-Z]{3}$/.test(o.cur) ? o.cur : r.cur, status: o.status, raw: mask(o.raw || '').slice(0, 300), flag: clean(o.flag).slice(0, 80), amount: Number(o.amount) >= 0 ? Number(o.amount) : r.amount };
+    return { state: resuggest({ ...put(state, row), learned: forget(state.learned, a.habit) }, state) };
+  }
+  return { state, error: '不支援的操作' };
+}

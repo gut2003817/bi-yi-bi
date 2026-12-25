@@ -1,0 +1,16 @@
+{
+  "name": "bi-yi-bi",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "eval": "node eval/run.js",
+    "build": "node scripts/build.js",
+    "review": "node eval/review.js",
+    "e2e": "python3 test/e2e.py"
+  }
+}
