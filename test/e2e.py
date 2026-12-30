@@ -64,17 +64,17 @@ with sync_playwright() as p:
     g.click('#plus'); g.click('#go'); ok('沒填金額會說', '先填金額' in g.inner_text('#qe')); g.fill('#qa', '50'); g.fill('#qm', '沒見過的店'); g.click('#go'); ok('猜不到分類會請你選', '選一個分類' in g.inner_text('#qe')); g.click('[data-closeadd]')
     # 通知進來
     notice(g, 85, '天鑫門市')
-    ok('通知一到就在下方待記錄，當天也有灰色的一筆', n(g) == 1 and g.inner_text('.grab').split() == ['1', '筆待記錄'] and '待記錄' in g.inner_text('.ent.gray') and g.inner_text('.ent.gray > b') == '$85')
-    ok('待記錄不算進花費', '0' in g.inner_text('.hero b >> nth=0') and '85' not in g.inner_text('.hero b >> nth=0'))
+    ok('通知一到就在下方待記錄，當天也有灰色的一筆', n(g) == 1 and '1 筆待記錄' in g.inner_text('#sheet') and '待記錄' in g.inner_text('.ent.gray') and g.inner_text('.ent.gray > b') == '$85')
+    ok('待記錄不算進花費', '0' == g.inner_text('.cards b >> nth=0'))
     ok('金額在左邊', g.evaluate("(()=>{const e=document.querySelector('.ent.gray'),a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return a.right<=b.left})()"))
     tile(g, '天鑫門市').locator('[data-rec]').click(); ok('沒分類時按記錄，會請你先選', '先選分類' in g.inner_text('#toast') and n(g) == 1)
     g.select_option('[data-pick1]', '餐飲'); g.wait_for_timeout(60); tile(g, '天鑫門市').locator('[data-rec]').click(); g.wait_for_timeout(90)
     ok('選好按記錄就進帳本，視窗收掉', n(g) == 0 and g.is_hidden('#sheet') and g.locator('.ent.gray').count() == 0 and '餐飲' in g.inner_text('.ent'))
-    notice(g, 90, '天鑫門市'); ok('下次同一家自動填上次的分類', g.input_value('[data-pick1]') == '餐飲' and '你上次這樣歸' in g.get_attribute('[data-pick1]', 'title'))
+    notice(g, 90, '天鑫門市'); ok('下次同一家自動填上次的分類', g.input_value('[data-pick1]') == '餐飲' and '你上次這樣歸' in g.inner_text('.todo'))
     g.reload(); g.wait_for_timeout(150); ok('沒處理的一直都在', n(g) == 1)
     g.click('[data-skip]'); g.wait_for_timeout(90); ok('按略過才會消失', n(g) == 0 and '$90' not in g.inner_text('main')); g.click('#toast button'); g.wait_for_timeout(90); ok('略過可以復原', n(g) == 1)
     ok('視窗可以收起來再打開', [(g.click('.grab'), g.wait_for_timeout(300), g.get_attribute('#sheet', 'data-size'))[-1] for _ in range(3)] == ['full', 'peek', 'half'])
-    b0 = g.locator('.cap').bounding_box(); g.mouse.move(300, b0['y'] + 30); g.mouse.down(); g.mouse.move(300, b0['y'] + 160, steps=4); g.mouse.up(); g.wait_for_timeout(300); ok('往下拖就收起來', g.get_attribute('#sheet', 'data-size') == 'peek'); g.click('.grab'); g.wait_for_timeout(300)
+    b0 = g.locator('.grab').bounding_box(); g.mouse.move(200, b0['y'] + 30); g.mouse.down(); g.mouse.move(200, b0['y'] + 160, steps=4); g.mouse.up(); g.wait_for_timeout(300); ok('往下拖就收起來', g.get_attribute('#sheet', 'data-size') == 'peek'); g.click('.grab'); g.wait_for_timeout(300)
     # 貼上
     md = g.evaluate("(()=>{const p=tw(Date.now()-864e5);return p.m+'/'+p.d})()")
     paste(g, f'{md} 12:10 玉山銀行 末四碼1234消費 120 元，商店:阿義小館\n您的驗證碼為 482913，請勿告訴別人\n{md} 18:30 LINE Pay 付款 NT$ 55 付款完成。商店名稱: 路易莎咖啡\n卡號 4311-9522-1234-5678，消費 300 元，商店:小日子'); s = st(g); raw = json.dumps(s)
@@ -132,9 +132,9 @@ with sync_playwright() as p:
 
     # 示範
     g = page(); quick(g, 77, '我的真帳'); mine = st(g)['rows']; g.click('#modes [data-mode=demo]'); g.wait_for_timeout(200)
-    ok('示範有明顯標示，三筆待確認', '虛構' in g.inner_text('#demo') and n(g) == 3 and 'LINE、示範銀行' in g.inner_text('#sheet'))
+    ok('示範有明顯標示，三筆待確認', '虛構' in g.inner_text('#demo') and n(g) == 3 and 'LINE和示範銀行' in g.inner_text('#sheet'))
     g.click('[data-rec] >> nth=0'); g.wait_for_timeout(60); ok('在示範裡怎麼按都不動到真帳', st(g)['rows'] == mine)
-    g.click('#demo [data-mode=mine]'); g.click('#modes [data-mode=demo]'); g.wait_for_timeout(100)
+    g.click('[data-mode=mine] >> nth=0'); g.click('[data-mode=demo] >> nth=0'); g.wait_for_timeout(100)
     tab(g, 'spend'); ok('有和上月比較的結論', re.search(r'總共(比上月|花的和)', g.inner_text('.says')))
     g.focus('#days'); g.keyboard.press('Home'); t1 = g.inner_text('#dayout'); g.keyboard.press('ArrowRight'); ok('每日圖表可用鍵盤看', '/1' in t1 and '/2' in g.inner_text('#dayout') and g.get_attribute('#days', 'aria-valuenow') == '2')
     box = g.locator('#days').bounding_box(); g.mouse.move(box['x'] + 3, box['y'] + 50); ok('滑過去看得到當天', '/1' in g.inner_text('#dayout'))
