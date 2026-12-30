@@ -233,6 +233,11 @@ with sync_playwright() as p:
     ok('從捷徑回來，自動帶到測試', '按一下，看看有沒有通' in g.inner_text('main') and 'main' in g.get_attribute('[data-test]', 'class')); g.screenshot(path='/tmp/setup1.png')
     g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關有沒有打開' in g.inner_text('main'))
     g.evaluate("window.beepSetup('passed')"); g.wait_for_timeout(60); ok('通了會跳回首頁說一聲', '通了！' in g.inner_text('#toast') and g.is_visible('#sheet')); sub(g, 'phone'); ok('通了會說', '通了，之後付款會自己記' in g.inner_text('main') and n(g) == 1); g.evaluate("document.querySelector('#toast').hidden=true"); g.screenshot(path='/tmp/setup2.png')
+    p = page(390, 844); ok('在今天時不顯示返回今天', p.locator('[data-today]').count() == 0)
+    p.click('[data-monthly="1"]'); p.click('[data-step="-1"]'); p.wait_for_timeout(60); p.screenshot(path='/tmp/back.png')
+    ok('離開今天就有返回今天，沒有擠出畫面', p.is_visible('[data-today]') and p.evaluate("document.documentElement.scrollWidth<=innerWidth && (()=>{const a=document.querySelector('[data-today]').getBoundingClientRect(),b=document.querySelector('.calbar [data-step]').getBoundingClientRect();return a.right<=b.left+1&&Math.abs(a.top-b.top)<3})()"))
+    p.click('[data-today]'); p.wait_for_timeout(60); ok('按了回到今天', p.locator('[data-today]').count() == 0 and p.locator('.week .now[aria-pressed=true]').count() == 1)
+    p.click('.week button:not([disabled]) >> nth=0'); p.wait_for_timeout(60); p.screenshot(path='/tmp/back2.png')
     # 觸控裝置選完分類，焦點不能回到選單，不然 iPhone 會再打開一次；電腦用鍵盤的人則要留在原地
     for touch in (True, False):
         p = page(390 if touch else 1200, 844, init=f"{{const o=matchMedia.bind(window);window.matchMedia=q=>q==='(pointer:coarse)'?{{matches:{'true' if touch else 'false'}}}:o(q)}}"); notice(p, 77, '選單測試店'); p.focus('[data-pick1]'); p.select_option('[data-pick1]', '餐飲'); p.wait_for_timeout(60)
