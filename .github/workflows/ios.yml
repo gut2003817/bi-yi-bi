@@ -26,7 +26,7 @@ jobs:
       - name: 編譯並在模擬器測試
         run: |
           set -o pipefail
-          xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed" 
+          xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed" | grep -v "WebPage::\|ProcessAssertion"
       - name: 真機版也編得過
         run: xcodebuild build -quiet -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build2 CODE_SIGNING_ALLOWED=NO
       - name: 截圖

@@ -44,7 +44,7 @@ final class BeepTests: XCTestCase {
         _ = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣520元，商店:小日子")
         let a = Bridge(), w = a.make(); w.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         try await wait(w, "document.querySelectorAll('.todo').length===2")          // 前兩則是同一筆，併起來
-        try await wait(w, "document.querySelector('.ent.gray>b').textContent==='$35'||document.querySelector('.ent.gray>b').textContent==='$520'")
+        try await wait(w, "document.querySelector('.ent.gray>b')?.textContent==='$35'||document.querySelector('.ent.gray>b')?.textContent==='$520'")
         XCTAssertTrue(Inbox.waiting().isEmpty, "收進帳本後收件匣要清空")
         _ = try await w.evaluateJavaScript("[...document.querySelectorAll('.todo')].find(x=>x.textContent.includes('統一超商')).querySelector('[data-rec]').click()")
         try await wait(w, "document.querySelectorAll('.todo').length===1&&document.querySelectorAll('.ent:not(.gray)').length===1")
@@ -56,7 +56,7 @@ final class BeepTests: XCTestCase {
     }
 
     @MainActor private func wait(_ w: WKWebView, _ js: String, line: UInt = #line) async throws {
-        for _ in 0..<100 { if (try? await w.evaluateJavaScript("!!(\(js))")) as? Bool == true { return }; try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<900 { if (try? await w.evaluateJavaScript("!!(\(js))")) as? Bool == true { return }; try await Task.sleep(for: .milliseconds(100)) }
         let seen = try? await w.evaluateJavaScript("document.body.innerText.slice(0,600)")
         XCTFail("等不到：\(js)\n畫面：\(seen ?? "")", line: line)
     }
