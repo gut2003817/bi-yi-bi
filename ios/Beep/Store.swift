@@ -13,14 +13,18 @@ final class Store {
     var tab = Tab.book { didSet { path = [] } }
     var path: [Route] = []
     var home: Home?
-    var day = "", monthly = false
+    var day = ""
+    var monthly = false
     var toast: Toast?
-    var adding = false, editing: String?, budgeting = false
+    var adding = false
+    var editing: String?
+    var budgeting = false
     /// 待記錄還沒按記錄前，先選好的分類和打好的備註
     var drafts: [String: Draft] = [:]
     /// 帳本每改一次就加一，其他頁看到它變了就重新讀
     var tick = 0
     var hop = 0
+    var scoop = 0
     var typing = false
     @ObservationIgnored private var hush: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
@@ -60,7 +64,7 @@ final class Store {
         guard c.hasAmount else { editing = c.id; return }
         let d = drafts[c.id]; var p: [String: Any] = ["note": (d?.note ?? c.note).trimmingCharacters(in: .whitespacesAndNewlines)]
         if c.spend { p["cat"] = d?.cat ?? c.cat }
-        if act("confirm", ["id": c.id, "patch": p], beep: true).error == nil { drafts[c.id] = nil }
+        if act("confirm", ["id": c.id, "patch": p], beep: true).error == nil { drafts[c.id] = nil; if c.spend, (home?.jar ?? 0) > 0 { scoop += 1 } }
     }
     func skip(_ id: String) { if act("drop", ["id": id]).error == nil { drafts[id] = nil } }
 

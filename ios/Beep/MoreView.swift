@@ -29,7 +29,8 @@ struct PhonePage: View {
     @Environment(Store.self) private var store
     @AppStorage("ask") private var ask = true
     @State private var p: Phone?
-    @State private var text = "", tried = ""
+    @State private var text = ""
+    @State private var tried = ""
     private var fine: Bool { store.trial == .passed || (store.trial == .idle && store.everPassed) }
     private var said: String {
         switch store.trial {
@@ -52,7 +53,7 @@ struct PhonePage: View {
                 if store.trial == .back { b.buttonStyle(MainButton()) } else { b.buttonStyle(PlainBox()) }
                 if !said.isEmpty { Text(said).font(.subheadline).foregroundStyle(store.trial == .denied || store.trial == .timeout ? Color.bad : .soft) }
             }
-            box { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.tint(.mark) }
+            box { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
             more("想自己設定，或要多加 App") {
                 Note(text: "需要 iOS 27。各版本的按鈕名稱可能略有差異。")
                 step(1, "點**自動化**，選**通知**。App 加入**嗶一筆**（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
@@ -112,7 +113,11 @@ struct BringPage: View {
 
 struct BillPage: View {
     @Environment(Store.self) private var store
-    @State private var text = "", card = "", map: Bill.Map?, b: Bill?, choosing = false
+    @State private var text = ""
+    @State private var card = ""
+    @State private var map: Bill.Map?
+    @State private var b: Bill?
+    @State private var choosing = false
     var body: some View {
         Page {
             Text("打開網路銀行的明細，全選複製後貼在這裡，或選 CSV 檔。帳單只在這裡比對，不會存起來。")
@@ -150,7 +155,12 @@ struct BillPage: View {
 struct RulesPage: View {
     @Environment(Store.self) private var store
     @State private var r: Rules?
-    @State private var probe = "", word = "", cat = "", all = false, choosing = false, share: ShareFile?
+    @State private var probe = ""
+    @State private var word = ""
+    @State private var cat = ""
+    @State private var all = false
+    @State private var choosing = false
+    @State private var share: ShareFile?
     var body: some View {
         Page {
             Text("由上往下看，先中的先用。沒有用 AI，也不會把店名傳出去。")
@@ -183,14 +193,17 @@ struct DataPage: View {
     @Environment(Store.self) private var store
     @AppStorage("sound") private var sound = true
     @AppStorage("tint") private var tint = ""
-    @State private var count = 0, choosing = false, sure = false, share: ShareFile?
+    @State private var count = 0
+    @State private var choosing = false
+    @State private var sure = false
+    @State private var share: ShareFile?
     var body: some View {
         Page {
             Text(Core.shared.saved ? "存在這支手機裡。" : "手機空間不夠，剛剛的沒有存到。").font(.headline)
             Text("沒有同步到雲端，也不會傳到別的地方。換手機或刪掉 App 之前，記得先匯出備份。通知原文留到你按記錄為止，九碼以上的數字會先遮掉。")
             Head(text: "備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
             HStack { Button("匯出全部") { share = ShareFile("backup") }.buttonStyle(PlainBox()); Button("從備份還原") { choosing = true }.buttonStyle(PlainBox()) }
-            Head(text: "外觀和聲音"); Toggle("記帳時嗶一聲", isOn: $sound).tint(.mark)
+            Head(text: "外觀和聲音"); Toggle("記帳時嗶一聲", isOn: $sound).toggleStyle(BeeToggle())
             HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
             Head(text: "清除全部"); Text("帳目、規則、習慣和預算都會刪掉，不能復原。")
             Button("清除全部") { sure = true }.buttonStyle(PlainBox()).foregroundStyle(Color.bad)

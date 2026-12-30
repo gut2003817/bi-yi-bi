@@ -10,7 +10,13 @@ private func plain(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : 
 struct AddSheet: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var amount = "", shop = "", note = "", picked = "", pasting = false, text = "", wrong = ""
+    @State private var amount = ""
+    @State private var shop = ""
+    @State private var note = ""
+    @State private var picked = ""
+    @State private var pasting = false
+    @State private var text = ""
+    @State private var wrong = ""
     @State private var hint = Hint(cat: "", why: "", usual: [])
     @FocusState private var on: Bool
 
@@ -65,48 +71,68 @@ struct EditSheet: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var row: Entry?
-    @State private var shop = "", cat = "", amount = "", type = "spend", at = Date.now, claim = false, note = "", people: [Person] = [], share = "", wrong = "", raw = false
+    @State private var shop = ""
+    @State private var cat = ""
+    @State private var amount = ""
+    @State private var type = "spend"
+    @State private var at = Date.now
+    @State private var claim = false
+    @State private var note = ""
+    @State private var people: [Person] = []
+    @State private var share = ""
+    @State private var wrong = ""
+    @State private var raw = false
     private var spendish: Bool { type == "spend" || type == "refund" }
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let r = row {
-                    if r.wait {
-                        Section { Text(r.head).foregroundStyle(Color.soft)
-                            if !r.flag.isEmpty { Text(r.flag).foregroundStyle(Color.bad) }
-                            ForEach(r.same) { x in VStack(alignment: .leading, spacing: 8) { Text(x.text); Button("是同一筆，併起來") { if store.act("join", ["id": id, "into": x.id]).error == nil { dismiss() } }.buttonStyle(PlainBox()) } }
-                        }
-                    }
-                    Section {
-                        LabeledContent("哪一家") { TextField("自己補上店名", text: $shop).multilineTextAlignment(.trailing) }
-                        LabeledContent("金額") { HStack(spacing: 4) { Text(r.cur == "TWD" ? "$" : r.cur).foregroundStyle(Color.soft); TextField("0", text: $amount).keyboardType(.decimalPad).fixedSize() } }
-                        Picker("這是", selection: $type) { ForEach(TYPES, id: \.0) { Text($0.1).tag($0.0) } }
-                        if spendish { Picker("分類", selection: $cat) { if cat.isEmpty { Text("選分類").tag("") }; ForEach(CATS, id: \.self) { Text($0).tag($0) } } }
-                        DatePicker("什麼時候", selection: $at)
-                        TextField("備註，可以不填", text: $note)
-                    }
-                    if type == "spend" {
-                        Section {
-                            Stepper(value: Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person(name: "", paid: false)) } else if !people.isEmpty { people.removeLast() } }), in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
-                            ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: Binding(get: { i < people.count ? people[i].name : "" }, set: { if i < people.count { people[i].name = String($0.prefix(12)) } })); Toggle("還了", isOn: Binding(get: { i < people.count && people[i].paid }, set: { if i < people.count { people[i].paid = $0 } })).fixedSize() } }
-                            Toggle("之後要報帳，先不算我的花費", isOn: $claim)
-                        } footer: { Text(share) }
-                    }
-                    if !r.items.isEmpty { Section("買了什麼") { ForEach(Array(r.items.enumerated()), id: \.offset) { _, x in LabeledContent(x.name, value: x.cash) } } }
-                    if r.wait, !r.raw.isEmpty { Section { DisclosureGroup("看通知原文", isExpanded: $raw) { Text(r.raw).font(.subheadline).textSelection(.enabled) } } footer: { Text("記錄後原文就會刪掉。") } }
-                    Section {
-                        if !wrong.isEmpty { Text(wrong).foregroundStyle(Color.bad) }
-                        Button(r.wait ? "記錄" : "存起來", action: save).buttonStyle(MainButton(wide: true)).listRowInsets(EdgeInsets())
-                    }.listRowBackground(Color.clear)
-                    Section { Button(r.wait ? "略過這筆" : "刪掉這筆", role: .destructive) { store.skip(id); dismiss() }.frame(maxWidth: .infinity) }
-                }
-            }
+            Form { if let r = row { if r.wait { about(r) }; basics(r); if type == "spend" { splitting }; extras(r); buttons(r) } }
             .scrollContentBackground(.hidden).background(Color.box.opacity(0.55)).scrollDismissesKeyboard(.interactively)
             .navigationTitle(row?.wait == true ? "記錄這一筆" : "修改這一筆").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
         .presentationBackground(Color.paper)
         .onAppear(perform: load).onChange(of: people.count) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
+    }
+    private func about(_ r: Entry) -> some View {
+        Section {
+            Text(r.head).foregroundStyle(Color.soft)
+            if !r.flag.isEmpty { Text(r.flag).foregroundStyle(Color.bad) }
+            ForEach(r.same) { x in VStack(alignment: .leading, spacing: 8) { Text(x.text); Button("是同一筆，併起來") { join(x.id) }.buttonStyle(PlainBox()) } }
+        }
+    }
+    private func join(_ other: String) { if store.act("join", ["id": id, "into": other]).error == nil { dismiss() } }
+    private func basics(_ r: Entry) -> some View {
+        Section {
+            LabeledContent("哪一家") { TextField("自己補上店名", text: $shop).multilineTextAlignment(.trailing) }
+            LabeledContent("金額") { HStack(spacing: 4) { Text(r.cur == "TWD" ? "$" : r.cur).foregroundStyle(Color.soft); TextField("0", text: $amount).keyboardType(.decimalPad).fixedSize() } }
+            Picker("這是", selection: $type) { ForEach(TYPES, id: \.0) { Text($0.1).tag($0.0) } }
+            if spendish { Picker("分類", selection: $cat) { if cat.isEmpty { Text("選分類").tag("") }; ForEach(CATS, id: \.self) { Text($0).tag($0) } } }
+            DatePicker("什麼時候", selection: $at)
+            TextField("備註，可以不填", text: $note)
+        }
+    }
+    private var head: Binding<Int> {
+        Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person(name: "", paid: false)) } else if !people.isEmpty { people.removeLast() } })
+    }
+    private func name(_ i: Int) -> Binding<String> { Binding(get: { i < people.count ? people[i].name : "" }, set: { if i < people.count { people[i].name = String($0.prefix(12)) } }) }
+    private func paid(_ i: Int) -> Binding<Bool> { Binding(get: { i < people.count && people[i].paid }, set: { if i < people.count { people[i].paid = $0 } }) }
+    private var splitting: some View {
+        Section {
+            Stepper(value: head, in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
+            ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: name(i)); Toggle("還了", isOn: paid(i)).fixedSize() } }
+            Toggle("之後要報帳，先不算我的花費", isOn: $claim)
+        } footer: { Text(share) }
+    }
+    @ViewBuilder private func extras(_ r: Entry) -> some View {
+        if !r.items.isEmpty { Section("買了什麼") { ForEach(Array(r.items.enumerated()), id: \.offset) { _, x in LabeledContent(x.name, value: x.cash) } } }
+        if r.wait, !r.raw.isEmpty { Section { DisclosureGroup("看通知原文", isExpanded: $raw) { Text(r.raw).font(.subheadline).textSelection(.enabled) } } footer: { Text("記錄後原文就會刪掉。") } }
+    }
+    @ViewBuilder private func buttons(_ r: Entry) -> some View {
+        Section {
+            if !wrong.isEmpty { Text(wrong).foregroundStyle(Color.bad) }
+            Button(r.wait ? "記錄" : "存起來", action: save).buttonStyle(MainButton(wide: true)).listRowInsets(EdgeInsets())
+        }.listRowBackground(Color.clear)
+        Section { Button(r.wait ? "略過這筆" : "刪掉這筆", role: .destructive) { store.skip(id); dismiss() }.frame(maxWidth: .infinity) }
     }
     private func load() {
         guard row == nil, let r: Entry = Core.shared.screen("row", ["id": id]) else { return }

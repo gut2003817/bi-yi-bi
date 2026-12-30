@@ -76,23 +76,17 @@ struct ListPage: View {
     @State var ym: String; @State var cat: String
     @Environment(Store.self) private var store
     @State private var l: Listing?
-    @State private var q = "", kind = ""
+    @State private var q = ""
+    @State private var kind = ""
     @State private var share: ShareFile?
     private var query: [String: Any] { ["ym": ym, "q": q, "kind": kind, "cat": cat] }
 
     var body: some View {
         Page {
             if let l {
-                if !l.owed.isEmpty, q.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) { Text(l.owed).font(.headline)
-                        ForEach(l.people) { p in DisclosureGroup { ForEach(p.items) { i in HStack { Text(i.text).font(.subheadline); Spacer(); Button("還了") { store.act("paid", ["id": i.id, "i": i.i]) }.buttonStyle(PlainBox()) } } } label: { HStack { Text(p.name).bold(); Spacer(); Text(p.cash).monospacedDigit() } } }
-                    }.padding(16).background(Color.box, in: .rect(cornerRadius: 18))
-                }
-                if l.found.isEmpty {
-                    MonthBar(title: l.title, canNext: l.canNext) { load($0) }
-                    ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach([("", "全部"), ("claim", "要報帳"), ("split", "還沒還我")], id: \.0) { k in Chip(text: k.1, on: kind == k.0) { kind = k.0; load(0) } }; if !cat.isEmpty { Chip(text: "\(cat) ×", on: true) { cat = ""; load(0) } } } }
-                } else { Text(l.found).font(.headline) }
-                LazyVStack(alignment: .leading, spacing: 0) { ForEach(l.days) { d in Text(d.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.soft).padding(.top, 14); ForEach(d.lines) { LineRow(line: $0) } } }
+                if !l.owed.isEmpty, q.isEmpty { debts(l) }
+                if l.found.isEmpty { MonthBar(title: l.title, canNext: l.canNext) { load($0) }; filters } else { Text(l.found).font(.headline) }
+                LazyVStack(alignment: .leading, spacing: 0) { ForEach(l.days) { d in day(d) } }
                 if l.days.isEmpty { Note(text: "這裡沒有紀錄。") }
             }
         }
@@ -104,6 +98,25 @@ struct ListPage: View {
         .sheet(item: $share) { ShareSheet(file: $0) }
         .onAppear { load(0) }.onChange(of: q) { _, _ in load(0) }.onChange(of: store.tick) { _, _ in load(0) }
     }
+    private func day(_ d: Listing.D) -> some View { VStack(alignment: .leading, spacing: 0) { Text(d.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.soft).padding(.top, 14); ForEach(d.lines) { LineRow(line: $0) } } }
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                kindChip("", "全部"); kindChip("claim", "要報帳"); kindChip("split", "還沒還我")
+                if !cat.isEmpty { Chip(text: "\(cat) ×", on: true) { cat = ""; load(0) } }
+            }
+        }
+    }
+    private func kindChip(_ k: String, _ name: String) -> some View { Chip(text: name, on: kind == k) { kind = k; load(0) } }
+    private func debts(_ l: Listing) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(l.owed).font(.headline)
+            ForEach(l.people) { p in
+                DisclosureGroup { ForEach(p.items) { i in debt(i) } } label: { HStack { Text(p.name).bold(); Spacer(); Text(p.cash).monospacedDigit() } }
+            }
+        }.padding(16).background(Color.box, in: .rect(cornerRadius: 18))
+    }
+    private func debt(_ i: Listing.Debt) -> some View { HStack { Text(i.text).font(.subheadline); Spacer(); Button("還了") { store.act("paid", ["id": i.id, "i": i.i]) }.buttonStyle(PlainBox()) } }
     private func load(_ step: Int) { var a = query; a["step"] = step; if let x: Listing = Core.shared.screen("list", a) { l = x; ym = x.ym } }
 }
 

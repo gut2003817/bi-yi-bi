@@ -5,31 +5,19 @@ struct RootView: View {
     @State private var tall: CGFloat = 800
 
     var body: some View {
-        @Bindable var store = store
+        frame
+            .sheet(isPresented: bind(\.adding)) { AddSheet() }
+            .sheet(isPresented: bind(\.budgeting)) { BudgetSheet() }
+            .sheet(item: Binding(get: { store.editing.map(ID.init) }, set: { store.editing = $0?.id })) { EditSheet(id: $0.id) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in store.typing = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in store.typing = false }
+            .tint(.mark).onAppear(perform: jump)
+    }
+    private func bind(_ k: ReferenceWritableKeyPath<Store, Bool>) -> Binding<Bool> { Binding(get: { store[keyPath: k] }, set: { store[keyPath: k] = $0 }) }
+
+    private var frame: some View {
         VStack(spacing: 0) {
-            NavigationStack(path: $store.path) {
-                Group {
-                    switch store.tab {
-                    case .book: HomeView()
-                    case .spend: SpendView()
-                    case .fixed: FixedView()
-                    case .more: MoreView()
-                    }
-                }
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: Route.self) { r in
-                    Group {
-                        switch r {
-                        case let .list(ym, cat): ListPage(ym: ym, cat: cat)
-                        case .phone: PhonePage()
-                        case .bring: BringPage()
-                        case .bill: BillPage()
-                        case .rules: RulesPage()
-                        case .data: DataPage()
-                        }
-                    }.navigationBarTitleDisplayMode(.inline).toolbarBackground(Color.paper, for: .navigationBar)
-                }
-            }
+            stack
             if store.tab == .book, store.path.isEmpty, let h = store.home, h.waiting > 0 {
                 PilePanel(home: h, tall: tall).zIndex(1).transition(.move(edge: .bottom))
             }
@@ -39,19 +27,38 @@ struct RootView: View {
         .background(GeometryReader { g in Color.clear.onAppear { tall = g.size.height }.onChange(of: g.size.height) { _, h in if !store.typing { tall = h } } })
         .animation(.snappy, value: store.home?.waiting)
         .overlay(alignment: .top) { if let t = store.toast { ToastView(toast: t).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)) } }
-        .sheet(isPresented: $store.adding) { AddSheet() }
-        .sheet(isPresented: $store.budgeting) { BudgetSheet() }
-        .sheet(item: Binding(get: { store.editing.map(ID.init) }, set: { store.editing = $0?.id })) { EditSheet(id: $0.id) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in store.typing = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in store.typing = false }
-        .tint(.mark)
-        .onAppear {
-            #if DEBUG
-            let a = ProcessInfo.processInfo.arguments
-            if a.contains("-spend") { store.tab = .spend }; if a.contains("-fixed") { store.tab = .fixed }; if a.contains("-more") { store.tab = .more }; if a.contains("-phone") { store.tab = .more; store.path = [.phone] }
-            if a.contains("-add") { store.adding = true }; if a.contains("-month") { store.monthly = true; store.reload() }; if a.contains("-edit") { store.editing = store.home?.cards.last?.id }
-            #endif
+    }
+    private var stack: some View {
+        NavigationStack(path: Binding(get: { store.path }, set: { store.path = $0 })) {
+            root.toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Route.self) { r in page(r).navigationBarTitleDisplayMode(.inline).toolbarBackground(Color.paper, for: .navigationBar) }
         }
+    }
+    @ViewBuilder private var root: some View {
+        switch store.tab {
+        case .book: HomeView()
+        case .spend: SpendView()
+        case .fixed: FixedView()
+        case .more: MoreView()
+        }
+    }
+    @ViewBuilder private func page(_ r: Route) -> some View {
+        switch r {
+        case let .list(ym, cat): ListPage(ym: ym, cat: cat)
+        case .phone: PhonePage()
+        case .bring: BringPage()
+        case .bill: BillPage()
+        case .rules: RulesPage()
+        case .data: DataPage()
+        }
+    }
+    private func jump() {
+        #if DEBUG
+        let a = ProcessInfo.processInfo.arguments
+        if a.contains("-spend") { store.tab = .spend }; if a.contains("-fixed") { store.tab = .fixed }; if a.contains("-more") { store.tab = .more }
+        if a.contains("-phone") { store.tab = .more; store.path = [.phone] }; if a.contains("-data") { store.tab = .more; store.path = [.data] }
+        if a.contains("-add") { store.adding = true }; if a.contains("-month") { store.monthly = true; store.reload() }; if a.contains("-edit") { store.editing = store.home?.cards.last?.id }
+        #endif
     }
     struct ID: Identifiable { var id: String }
 }

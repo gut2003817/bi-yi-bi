@@ -3,7 +3,12 @@ import SwiftUI
 /// 吉祥物小嗶。戴著耳機在聽付款的「嗶」聲。全部用程式畫，形狀和 web/bee.js 同一份
 struct Bee: View {
     enum Mood { case hi, beep, sleep }
+    /// 小道具：看時間和這筆花在哪裡
+    enum Wear { case none, nightcap, cup, helmet, bag }
     var mood: Mood = .hi
+    var wear: Wear = .none
+    static var now: Wear { let h = Calendar.current.component(.hour, from: .now); return h >= 23 || h < 5 ? .nightcap : .none }
+    static func of(_ cat: String) -> Wear { switch cat { case "咖啡飲料": .cup; case "交通": .helmet; case "購物", "生活用品", "超商": .bag; default: now } }
     @State private var flap = false
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -37,7 +42,7 @@ struct Bee: View {
         let tummy = oval(60, 90, 25, 23)
         c.drawLayer { l in l.clip(to: tummy); l.fill(tummy, with: body); l.fill(Path(svg: "M30 87q30 9 60 0v8q-30 9-60 0zM30 102q30 8 60 0v7q-30 8-60 0z"), with: dark) }
         c.stroke(tummy, with: o, style: pen(4.4))
-        if mood == .beep {
+        if mood == .beep, wear != .cup, wear != .bag {
             c.stroke(Path(svg: "M82 97q4 1 7-1"), with: o, style: pen(4.4))
             c.fill(oval(96, 95, 10, 10), with: .color(Color(UIColor(hex: 0xfff3b8)))); c.stroke(oval(96, 95, 10, 10), with: o, style: pen(3.6))
             c.stroke(Path(svg: "M96 90.5v9"), with: dark, style: pen(3.2))
@@ -46,10 +51,27 @@ struct Bee: View {
         for x in [41.0, 79] { c.fill(oval(x, 0, 4.8, 4.8), with: body); c.stroke(oval(x, 0, 4.8, 4.8), with: o, style: pen(3.6)) }
         let head = Path(svg: "M60 13c25 0 40 14 40 34S84 80 60 80 20 67 20 47s15-34 40-34z")
         c.fill(head, with: body); c.stroke(head, with: o, style: pen(4.4))
+        if wear == .helmet {
+            let dome = Path(svg: "M17 42C17 12 36 -3 60 -3s43 15 43 45z")
+            c.fill(dome, with: .color(Color(UIColor(hex: 0xe2604a)))); c.stroke(dome, with: o, style: pen(4.4)); c.stroke(Path(svg: "M60 0v38"), with: .color(.white), style: StrokeStyle(lineWidth: 9)); c.stroke(Path(svg: "M14 42h92"), with: o, style: pen(6))
+        }
         let band = Path(svg: "M18 47C17 21 34 10 60 10s43 11 42 37")
         c.stroke(band, with: o, style: pen(10.5)); c.stroke(band, with: .color(.phones), style: pen(3.6))
         for x in [9.0, 96] { let p = Path(roundedRect: CGRect(x: x, y: 38, width: 15, height: 25), cornerRadius: 7.5); c.fill(p, with: .color(.phones)); c.stroke(p, with: o, style: pen(4)) }
         if mood == .beep { c.stroke(Path(svg: "M2 43q-5 8 0 16M118 43q5 8 0 16"), with: .color(.mark), style: pen(4)) }
+        if wear == .nightcap {
+            let cap = Path(svg: "M24 27Q38-6 70-5Q100-4 107 23Q95 13 86 23Q58 12 24 27z")
+            c.fill(cap, with: .color(.mark)); c.stroke(cap, with: o, style: pen(4)); c.stroke(Path(svg: "M23 29Q54 13 87 24"), with: o, style: pen(12)); c.stroke(Path(svg: "M23 29Q54 13 87 24"), with: .color(.white), style: pen(7))
+            c.fill(oval(107, 27, 6.5, 6.5), with: .color(.white)); c.stroke(oval(107, 27, 6.5, 6.5), with: o, style: pen(3.2))
+        }
+        if wear == .cup {
+            let cup = Path(svg: "M80 82h22l-3 27h-16z")
+            c.fill(cup, with: .color(Color(UIColor(hex: 0xfff8e6)))); c.fill(Path(svg: "M81.500 91h19l-1 9h-17z"), with: .color(Color(UIColor(hex: 0xc98b5a)))); c.stroke(cup, with: o, style: pen(3.6)); c.stroke(Path(svg: "M78 81h26"), with: o, style: pen(5)); c.stroke(Path(svg: "M88 73q-3-4 0-7M95 73q3-4 0-7"), with: .color(.soft), style: pen(2.4))
+        }
+        if wear == .bag {
+            let bag = Path(svg: "M80 86h24l2 25h-28z")
+            c.stroke(Path(svg: "M86 86q0-11 6-11t6 11"), with: o, style: pen(3.4)); c.fill(bag, with: .color(.phones)); c.stroke(bag, with: o, style: pen(3.6))
+        }
         for x in [39.0, 81] { c.fill(oval(x, 60, 7, 5), with: .color(Color(UIColor(hex: 0xff9f63)).opacity(0.72))) }
         switch mood {
         case .hi: c.fill(oval(51, 50, 3.3, 3.3), with: dark); c.fill(oval(69, 50, 3.3, 3.3), with: dark); c.stroke(Path(svg: "M54 57q6 6.5 12 0"), with: dark, style: pen(3.2))
@@ -60,15 +82,17 @@ struct Bee: View {
 }
 
 /// 預算是一罐蜂蜜，left 是還剩幾成
-struct Jar: View {
-    var left: Double
+struct Jar: View, Animatable {
+    var left: Double; var angle = 0.0
+    var animatableData: Double { get { left } set { left = newValue } }
     var body: some View {
         Canvas { c, size in
             let k = size.width / 44; c.scaleBy(x: k, y: k)
             let jar = Path(svg: "M7 14h30q3 2 3 7v22q0 7-7 7H11q-7 0-7-7V21q0-5 3-7z"), y = 46 - 34 * max(0, min(1, left))
             c.drawLayer { l in
                 l.clip(to: jar); l.fill(jar, with: .color(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x11181d) : .white })))
-                l.fill(Path(svg: "M0 \(y + 4)q11-5 22 0t22 0V54H0z"), with: .color(.honey))
+                // 水平面跟著手機傾斜；沒設預算就是空罐
+                let d = 22 * tan(angle); l.fill(Path(svg: "M-2 \(y + 4 + d)Q11 \(y - 1 + d / 2) 22 \(y + 4)T46 \(y + 4 - d)V56H-2z"), with: .color(.honey))
             }
             c.stroke(jar, with: .color(.mark), lineWidth: 2.4); c.fill(Path(roundedRect: CGRect(x: 7, y: 5, width: 30, height: 8), cornerRadius: 3), with: .color(.mark))
         }.frame(width: 42, height: 52).accessibilityHidden(true)

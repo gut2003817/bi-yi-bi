@@ -5,7 +5,7 @@ struct HomeView: View {
     var body: some View {
         Page {
             HStack(spacing: 8) {
-                Bee().frame(width: 44).phaseAnimator([0.0, -9, 0], trigger: store.hop) { v, y in v.offset(y: y) } animation: { _ in .bouncy(duration: 0.18) }
+                Bee(wear: Bee.now).frame(width: 44).phaseAnimator([0.0, -9, 0], trigger: store.hop) { v, y in v.offset(y: y) } animation: { _ in .bouncy(duration: 0.18) }
                 Text("嗶一筆").font(.title.weight(.black))
             }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             if let h = store.home { Cards(home: h); Week(home: h); Today(home: h) }
@@ -32,7 +32,7 @@ private struct Cards: View {
             }
             Button { store.budgeting = true } label: {
                 VStack(alignment: .leading, spacing: 6) { small("預算還剩"); big(home.budget, home.over ? .bad : .ink); small(home.budgetText); Spacer(minLength: 0) }
-                    .modifier(Box()).overlay(alignment: .bottomTrailing) { Jar(left: home.jar).padding(12) }
+                    .modifier(Box()).overlay(alignment: .bottomTrailing) { HoneyJar(left: home.jar, scoop: store.scoop).padding(12) }
             }
         }.buttonStyle(.plain).fixedSize(horizontal: false, vertical: true)
     }
@@ -58,18 +58,26 @@ private struct Week: View {
             }.font(.body.weight(.semibold)).foregroundStyle(Color.ink)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 2) {
                 ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0).font(.footnote).foregroundStyle(Color.soft).accessibilityHidden(true) }
-                ForEach(home.days) { d in
+                ForEach(Array(home.days.enumerated()), id: \.element.id) { i, d in
                     Button { store.go(day: d.now ? "" : d.id) } label: {
                         Text("\(d.n)").font(.body.weight(d.on || d.now ? .heavy : .regular)).monospacedDigit().foregroundStyle(d.on ? Color.onHoney : d.now ? .mark : .ink)
                             .frame(maxWidth: .infinity, minHeight: 56)
                             .overlay { HStack(spacing: 3) { if d.done { Circle().frame(width: 5, height: 5) }; if d.wait { Circle().strokeBorder(lineWidth: 1.5).frame(width: 6, height: 6) } }.foregroundStyle(d.on ? Color.onHoney : .ink).offset(y: 16) }
-                            .background { if d.on { Hexagon().fill(Color.honey).frame(width: 52, height: 58) } }
+                            .background { cell(d).frame(width: 49, height: 55) }
                             .opacity(d.out || d.later ? 0.38 : 1).contentShape(.rect)
                     }.buttonStyle(.plain).disabled(d.later).accessibilityLabel(d.label).accessibilityAddTraits(d.on ? .isSelected : [])
+                        // 換成月曆時，一列一列像蜂巢蓋出來
+                        .transition(.asymmetric(insertion: .scale(scale: 0.3).combined(with: .opacity).animation(.bouncy(duration: 0.4).delay(Double(i / 7) * 0.05 + Double(i % 7) * 0.015)), removal: .opacity.animation(.easeOut(duration: 0.1))))
                 }
             }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { g in let w = g.translation; if abs(w.width) > abs(w.height) * 2 { if w.width > 0 { step(-1) } else if home.canNext { step(1) } } })
+    }
+    /// 月曆是一片蜂巢：記過帳的那格填滿，還沒記的只有框，沒到的是淡淡的
+    @ViewBuilder private func cell(_ d: Day) -> some View {
+        if d.on { Hexagon().fill(Color.honey) } else if store.monthly, !d.out {
+            if d.done { Hexagon().fill(Color.comb) } else if d.wait { Hexagon().stroke(Color.honey, style: StrokeStyle(lineWidth: 1.6, dash: [4, 3])) } else { Hexagon().stroke(Color.rule, lineWidth: 1.2) }
+        }
     }
     private func step(_ n: Int) { withAnimation(.snappy) { store.reload(step: n) } }
     private func mode(_ name: String, _ on: Bool) -> some View {
@@ -90,7 +98,7 @@ private struct Today: View {
     }
     @ViewBuilder private var calm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Bee().frame(width: 138)
+            Bee(wear: Bee.now).frame(width: 138)
             if home.used || store.everPassed { Note(text: "小嗶在聽，付款就會嗶一聲。") } else {
                 Text("讓小嗶幫你記").font(.title2.weight(.heavy))
                 Text("付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。")
@@ -152,7 +160,7 @@ struct PilePanel: View {
             }.frame(height: room).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
         }
         .background(Color.comb, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
-        .overlay(alignment: .topTrailing) { Bee(mood: .beep).frame(width: 74).offset(x: -76, y: -56).allowsHitTesting(false) }
+        .overlay(alignment: .topTrailing) { Bee(mood: .beep, wear: Bee.of(home.cards.first.map { store.drafts[$0.id]?.cat ?? $0.cat } ?? "")).frame(width: 74).id(home.cards.first?.id).offset(x: -76, y: -56).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.07), radius: 12, y: -5).padding(.top, -24).frame(maxWidth: 640)
         .accessibilityElement(children: .contain)
     }
