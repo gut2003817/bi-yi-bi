@@ -3,6 +3,9 @@ on:
   push:
     paths: ['ios/**', 'core/**', 'web/**', '.github/workflows/ios.yml']
   workflow_dispatch:
+concurrency:
+  group: ios
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

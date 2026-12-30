@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>嗶一筆</title>
 <meta name="claude:search" content="Expense tracker in Traditional Chinese. Type an amount and a shop, or paste payment notifications, and each entry waits for you to confirm. Shows monthly spending by category against last month, budgets, recurring charges, split bills and credit card statement reconciliation. Categories come from open local rules, no paid AI. Optional iPhone Shortcuts and Google Sheets setup. Fresh lemon-honey and leaf-green look with a small bee mascot.">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /*CSS*/
 </style>
@@ -17,13 +17,13 @@
     <div class="seg" id="modes" role="group" aria-label="看哪一本帳"><button data-mode="mine">我的帳本</button><button data-mode="demo">看示範</button></div>
   </div>
 </header>
-<nav aria-label="頁面"><div class="w"><button data-tab="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>帳本<b id="badge"></b></button><button data-tab="spend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>花費</button><button class="plus" id="plus" data-add aria-label="自己記一筆"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button data-tab="fixed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></svg>固定</button><button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>更多</button></div></nav>
-<p id="demo" class="w" hidden><span>示範帳本，店家和金額都是虛構的。</span><button data-mode="mine">回我的帳本</button></p>
+<nav aria-label="頁面"><div class="w"><button data-tab="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>帳本<b id="badge"></b></button><button data-tab="spend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>花費</button><button class="plus" id="plus" data-add aria-label="自己記一筆"><svg viewBox="0 0 64 70" aria-hidden="true"><path class="hex" d="M27 3.900a10 10 0 0 1 10 0l20 11.600a10 10 0 0 1 5 8.600v21.800a10 10 0 0 1-5 8.600L37 66.100a10 10 0 0 1-10 0L7 54.500a10 10 0 0 1-5-8.600V24.100a10 10 0 0 1 5-8.600z"/><path class="cross" d="M32 25v20M22 35h20"/></svg></button><button data-tab="fixed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></svg>固定</button><button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>更多</button></div></nav>
+<p id="demo" class="w" hidden><span>示範帳本，內容都是虛構的</span><button data-mode="mine">回我的帳本</button></p>
 <div class="w" id="stage"><main id="main"></main><section id="sheet" aria-label="待記錄" hidden></section></div>
 <footer class="w"><button data-go="data" id="where"></button></footer>
 <dialog id="adder" aria-label="自己記一筆">
   <form class="reader" id="reader" autocomplete="off">
-    <div id="helper"></div>
+    <div class="pour"><div id="helper"></div></div>
     <div id="typing">
       <label class="big"><span>NT$</span><input id="qa" inputmode="decimal" placeholder="0" aria-label="金額" maxlength="11"></label>
       <label class="where"><span class="vh">哪一家</span><input id="qm" maxlength="30" placeholder="哪一家，可以先空著" enterkeyhint="done"></label>

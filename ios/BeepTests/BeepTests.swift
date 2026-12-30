@@ -50,7 +50,7 @@ final class BeepTests: XCTestCase {
         try await wait(w, "document.querySelectorAll('.todo').length===1&&document.querySelectorAll('.ent:not(.gray)').length===1")
         // App 開著的時候又來一則
         _ = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣88元，商店:統一超商-天鑫")
-        try await wait(w, "document.querySelectorAll('.todo').length===2&&[...document.querySelectorAll('.todo')].some(x=>x.textContent.includes('$88')&&x.querySelector('select').value==='超商'&&x.textContent.includes('你上次這樣歸'))")
+        try await wait(w, "document.querySelectorAll('.todo').length===2&&[...document.querySelectorAll('.todo')].some(x=>x.textContent.includes('$88')&&x.querySelector('select').value==='超商'&&x.querySelector('select').title.includes('你上次這樣歸'))")
         let b = Bridge(), w2 = b.make(); w2.frame = w.frame
         try await wait(w2, "document.querySelectorAll('.todo').length===2&&document.querySelectorAll('.ent:not(.gray)').length===1")
     }
