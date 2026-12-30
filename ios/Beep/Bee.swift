@@ -18,7 +18,8 @@ struct Bee: View {
             ZStack {
                 wing(22, 24).rotationEffect(.degrees(flap ? 16 : 0), anchor: UnitPoint(x: 40 / 120, y: 100 / 128))
                 wing(98, -24).rotationEffect(.degrees(flap ? -16 : 0), anchor: UnitPoint(x: 80 / 120, y: 100 / 128))
-                Canvas { c, _ in c.scaleBy(x: k, y: k); c.translateBy(x: 0, y: 8); draw(&c) }
+                // 聲波會畫到身體外面，畫布要大一點才不會被切掉
+                Canvas { c, _ in c.scaleBy(x: k, y: k); c.translateBy(x: 10, y: 8); draw(&c) }.padding(.horizontal, -10 * k)
             }
         }
         .aspectRatio(120 / 128, contentMode: .fit)

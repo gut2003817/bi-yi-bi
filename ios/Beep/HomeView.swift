@@ -160,9 +160,12 @@ struct PilePanel: View {
             }.frame(height: room).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
         }
         .background(Color.comb, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
-        .overlay(alignment: .topTrailing) { Bee(mood: .beep, wear: Bee.of(home.cards.first.map { store.drafts[$0.id]?.cat ?? $0.cat } ?? "")).frame(width: 74).id(home.cards.first?.id).offset(x: -76, y: -56).allowsHitTesting(false) }
+        .overlay(alignment: .topTrailing) { Bee(mood: .beep, wear: Bee.of(home.cards.first.map { store.drafts[$0.id]?.cat ?? $0.cat } ?? "")).frame(width: 62).id(home.cards.first?.id).offset(x: -84, y: -33).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.07), radius: 12, y: -5).padding(.top, -24).frame(maxWidth: 640)
         .accessibilityElement(children: .contain)
+        // 看月曆時先讓開，切回週再打開
+        .onAppear { if store.monthly { size = .peek } }
+        .onChange(of: store.monthly) { _, m in withAnimation(.snappy) { size = m ? .peek : .half } }
     }
     private func save(_ g: [Pile]) { store.act("group", ["list": g.map { ["id": $0.id, "ids": $0.ids, "cat": $0.cat] as [String: Any] }], beep: true) }
 }

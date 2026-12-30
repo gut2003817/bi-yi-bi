@@ -26,9 +26,9 @@ private struct Meadow: View, Animatable {
             // 草地從底下長上來，花跟著開
             var hill = Path(); hill.move(to: CGPoint(x: 0, y: size.height)); hill.addLine(to: CGPoint(x: 0, y: size.height + 6 - 16 * on)); hill.addQuadCurve(to: CGPoint(x: size.width, y: size.height + 4 - 18 * on), control: CGPoint(x: size.width * 0.5, y: size.height - 18 * on)); hill.addLine(to: CGPoint(x: size.width, y: size.height)); hill.closeSubpath()
             c.fill(hill, with: .color(Color(UIColor(hex: 0x8cc79a))))
-            flower(&c, CGPoint(x: 15, y: 34), 0.62 * on, 0xffffff); flower(&c, CGPoint(x: 63, y: 31), 1.25 * on, 0xffffff)
+            flower(&c, CGPoint(x: 15, y: 34), 0.62 * on, 0xffffff); flower(&c, CGPoint(x: 71, y: 34), 0.95 * on, 0xffffff)
             // 小嗶：一路飛成一道弧線
-            c.translateBy(x: 21 + 40 * t, y: 22 - sin(on * .pi) * 9 - 3 * on); c.rotate(by: .degrees(sin(on * .pi) * 16))
+            c.translateBy(x: 21 + 34 * t, y: 22 - sin(on * .pi) * 7 + 2.5 * on); c.scaleBy(x: 1 - 0.1 * on, y: 1 - 0.1 * on); c.rotate(by: .degrees(sin(on * .pi) * 16))
             bee(&c, on)
         }
         .overlay(Capsule().strokeBorder(Color.line.opacity(0.18), lineWidth: 1.5))

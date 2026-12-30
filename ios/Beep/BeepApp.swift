@@ -9,6 +9,8 @@ struct BeepApp: App {
     private let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     init() {
+        // 整個 App 都是中文。手機是英文介面時，標點和字形也照台灣的排（下次打開生效）
+        UserDefaults.standard.set(["zh-Hant-TW"], forKey: "AppleLanguages")
         // 要在啟動時就接手，從通知按「記錄」把 App 在背景叫起來時才收得到
         UNUserNotificationCenter.current().delegate = Desk.shared
         #if DEBUG
