@@ -130,10 +130,10 @@ App 和網頁用同一份畫面和 `core/`。Swift 只負責四件事：提供�
 npm test               # 單元測試、模擬後端、模擬雲端，124 項
 npm run eval           # 通知測試集
 npm run review         # 通知審查集
-python3 test/e2e.py    # Chrome 流程與截圖，184 項
+python3 test/e2e.py    # Chrome 流程與截圖，185 項
 ```
 
-執行與單元測試都沒有 npm 相依套件。`test/e2e.py` 另外需要 Python 的 Playwright 和 Chrome，不在 CI 裡。184 項裡有 72 項是版面檢查：三種寬度、深淺色、十二個畫面，看有沒有水平捲動、按鈕夠不夠高、字夠不夠大。
+執行與單元測試都沒有 npm 相依套件。`test/e2e.py` 另外需要 Python 的 Playwright 和 Chrome，不在 CI 裡。185 項裡有 72 項是版面檢查：三種寬度、深淺色、十二個畫面，看有沒有水平捲動、按鈕夠不夠高、字夠不夠大。
 
 兩台裝置合併的測試，會隨機產生 300 輪、每輪 4 台裝置的操作，用不同順序和分組合併，結果都要一樣。
 

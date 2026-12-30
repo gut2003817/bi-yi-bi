@@ -20,7 +20,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
         c.userContentController.addUserScript(WKUserScript(source: "window.__beepBook=\(Self.quoted(Inbox.loadBook()));window.__beepLast=\(Self.last());", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: c)
         web.uiDelegate = self; web.navigationDelegate = self
-        web.isOpaque = false; web.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.067, green: 0.114, blue: 0.094, alpha: 1) : UIColor(red: 0.984, green: 0.992, blue: 0.973, alpha: 1) }
+        web.isOpaque = false; web.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.071, green: 0.094, blue: 0.114, alpha: 1) : UIColor(red: 1, green: 0.996, blue: 0.98, alpha: 1) }
         web.scrollView.contentInsetAdjustmentBehavior = .never
         if let u = Bundle.main.url(forResource: "index", withExtension: "html") { web.loadFileURL(u, allowingReadAccessTo: u) }
         NotificationCenter.default.addObserver(forName: Inbox.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.push() } }

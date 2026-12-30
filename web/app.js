@@ -389,7 +389,8 @@ function drawData() {
     <h3>備份</h3><p>目前有 ${n} 筆。備份檔包含所有帳目、規則和預算，請自己收好。</p><div class="row gap"><button data-backup>匯出全部</button><button data-pick="backup">從備份還原</button></div>${sound()}
     <h3>清除全部</h3><p>這台裝置和雲端的帳目、規則、預算都會刪掉，其他裝置下次打開也會一起清。</p><p class="gap"><button class="bad" data-wipe>清除全部</button></p></div>`;
 }
-const sound = () => `<label class="ck gap"><input type="checkbox" id="sound" ${pref.sound ? 'checked' : ''}>記帳時嗶一聲</label>`;
+const tint = () => { if (pref.tint === 'green') document.documentElement.dataset.tint = 'green'; else delete document.documentElement.dataset.tint; };
+const sound = () => `<label class="ck gap"><input type="checkbox" id="sound" ${pref.sound ? 'checked' : ''}>記帳時嗶一聲</label><div class="row gap"><span>輔色</span><div class="chips"><button data-tint="" aria-pressed="${pref.tint !== 'green'}">灰藍</button><button data-tint="green" aria-pressed="${pref.tint === 'green'}">綠色</button></div></div>`;
 
 /* 畫面更新 */
 // 重畫會換掉整塊內容，所以先記住焦點和游標，畫完放回去
@@ -551,6 +552,7 @@ const ACT = {
   add: () => { qcat = ''; setPaste(false); paintAdd(); $('adder').showModal(); $('qa').focus(); },
   closeadd: () => $('adder').close(),
   qcat: (v) => { qcat = v; paintAdd(); },
+  tint: (v) => { pref.tint = v; try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (x) { /* 這次有效就好 */ } tint(); draw(); },
   view: (v) => { view = v; draw(); },
   group: async (v) => { const g = groupsOf(pending()).find((x) => x.k === v); if (g) await saveGroups([g]); },
   allgroups: async () => saveGroups(groupsOf(pending()).filter((g) => g.cat && g.known)),
@@ -682,6 +684,7 @@ document.addEventListener('pointerdown', overDay);
 /* 開始 */
 $('logo').innerHTML = bee('hi'); $('helper').innerHTML = bee('beep');
 try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || '{}') }; } catch (e) { /* 用預設 */ }
+tint();
 if (LIVE) {
   $('modes').hidden = true; $('main').innerHTML = '<p class="none8">正在打開試算表</p>';
   google.script.run.withSuccessHandler((s) => { book.mine = s; draw(); }).withFailureHandler(() => { $('main').innerHTML = '<div class="calm"><h2>沒有連上試算表</h2><p>請重新整理。</p></div>'; }).api('load', {});

@@ -158,6 +158,7 @@ with sync_playwright() as p:
     sub(g, 'phone'); g.fill('#try', '消費金額：350元，商店：路易莎咖啡'); ok('試讀通知', '350' in g.inner_text('#tryout') and '路易莎' in g.inner_text('#tryout'))
     g.click('[data-boxtext]'); g.wait_for_timeout(60); ok('複製收件匣格式', clip(g).startswith('@@嗶｜'))
     g.click('.opt summary >> nth=0'); g.click('[data-get=Code]'); g.wait_for_timeout(250); ok('複製後端程式', 'function doPost' in clip(g))
+    sub(g, 'data'); g.click('[data-tint=green]'); ok('輔色可以換，換了會記得', g.evaluate('document.documentElement.dataset.tint') == 'green' and 'green' in g.evaluate("localStorage.getItem('beep-pref')")); g.click('main [data-tint=""]')
     g.click('#demo [data-mode=mine]'); tab(g, 'wait'); ok('回到我的帳本，真帳還在', '我的真帳' in g.inner_text('main'))
 
     # 載具發票、收件匣、整批整理
