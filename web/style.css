@@ -104,3 +104,4 @@ dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);width:m
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .find{margin-bottom:20px}
+.hi8{display:grid;grid-template-columns:76px 1fr;gap:16px;align-items:center;margin-bottom:8px}.setup .opt{border:0;background:var(--card);justify-items:start}.setup .opt h3{margin:0}.setup details{border-bottom:1px solid var(--line)}.setup details[open]{padding-bottom:14px}

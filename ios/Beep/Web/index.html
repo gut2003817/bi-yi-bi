@@ -112,6 +112,7 @@ dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);width:m
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .find{margin-bottom:20px}
+.hi8{display:grid;grid-template-columns:76px 1fr;gap:16px;align-items:center;margin-bottom:8px}.setup .opt{border:0;background:var(--card);justify-items:start}.setup .opt h3{margin:0}.setup details{border-bottom:1px solid var(--line)}.setup details[open]{padding-bottom:14px}
 
 </style>
 </head>
@@ -1717,7 +1718,9 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
 const LIVE = typeof google !== 'undefined' && google.script && google.script.run;
 // 在 iPhone App 裡時，帳本由 App 存成檔案，付款通知也由 App 交過來
 const PHONE = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.beep;
-let last = window.__beepLast || null;
+let last = window.__beepLast || null, passed = window.__beepPassed || 0, setup = '';
+// 設好流程的捷徑分享連結。填上之後，使用者按一下就能加入，不用自己做
+const RECIPE = '';
 const KEY = 'beep-book', PREF = 'beep-pref';
 const claude = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
 
@@ -2034,18 +2037,20 @@ function drawRules() {
     <h3>帶走或帶進來</h3><p>只有規則和習慣，不含任何一筆帳，可以分享給朋友。</p><div class="row gap"><button data-outrules>匯出規則</button><button data-pick="rules">匯入規則</button></div></div>`;
 }
 function drawPhone() {
-  if (PHONE) return `<div class="narrow"><h2>自動收付款通知</h2><p>設定一次，之後付款通知一到就會出現在待記錄，不用打開嗶一筆。</p>
-    <p><b>${last ? `上次收到：${when({ at: last.at })}，${esc(last.app || '沒寫來源')}。${esc(last.said)}` : '還沒有收過通知。'}</b></p>
-    <h3>怎麼設定</h3><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
-    <ol class="steps"><li><button class="main" data-tell="shortcuts">打開捷徑</button><br>按 <b>＋</b> 新增一個捷徑，點<b>自動化</b>，選<b>通知</b>。</li>
-    <li>App 加入你的銀行、支付 App 和 LINE。下面的文字篩選都留空。</li>
-    <li>在最下面搜尋<b>嗶一筆</b>，選<b>收下付款通知</b>。</li>
-    <li>標題、內文、時間三格，都點一下 →<b>選取變數</b>→<b>通知</b>，再點一次選同名的那一項。App 那格最後要選<b>套件識別碼</b>。</li>
-    <li>點最上面那個自動化旁邊的箭頭，確認開關是<b>打開</b>的。</li></ol>
-    <h3>確認有沒有通</h3><p>先試這個 App 收不收得到，會多一筆 1 元的待記錄，按略過就好。真的通知要付一次款才知道。</p><p><button data-tell="sample">送一則測試</button></p>
-    <h3>哪些不會記</h3><p>驗證碼、交易失敗、帳單提醒、廣告、LINE 聊天都會略過，而且內文不會存進手機。</p>${(S().skipped || []).length ? `<table><tr><th>時間</th><th>來源</th><th>為什麼沒記</th></tr>${S().skipped.slice(0, 8).map((s) => `<tr><td>${md(s.at)}</td><td>${esc(s.app)}</td><td>${esc(s.why)}</td></tr>`).join('')}</table>` : ''}
-    <h3>還沒升級 iOS 27</h3><p>自動化改選<b>交易</b>，動作選<b>收下 Apple Pay 付款</b>。只有感應 Apple Pay 會觸發，LINE Pay 和掃碼付款抓不到。</p>
-    <h3>先貼一則試讀</h3><label class="f"><span>通知內文</span><textarea id="try" rows="3" placeholder="您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡"></textarea></label><p id="tryout" role="status"></p></div>`;
+  if (PHONE) {
+    const say = { back: '回來了！按一下，看看有沒有通。', wait: '發出去了，等捷徑送回來，最多 20 秒。', denied: '要先允許通知，才能測試。到手機的設定 → 通知 → 嗶一筆打開。', timeout: '沒有等到。多半是自動化的開關還沒打開：到捷徑點這個自動化旁邊的箭頭，打開後再測一次。' }[setup] || '';
+    return `<div class="narrow setup"><div class="hi8">${bee(passed ? 'beep' : setup === 'timeout' ? 'zzz' : 'hi')}<div><h2>${passed ? '通了，之後付款會自己記' : '讓小嗶自己記帳'}</h2><p>${passed ? (last ? `上次收到：${when({ at: last.at })}，${esc(last.said)}` : '下次付款後，回來看看待記錄。') : '兩步就好，設定一次之後都不用管。'}</p></div></div>
+      <div class="opt"><h3>1　加入捷徑</h3><p>${RECIPE ? '會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。' : '會打開捷徑。第一次要自己照下面的步驟做。'}</p><button class="${passed || setup === 'back' ? '' : 'main'}" data-setup>${RECIPE ? '一鍵加入捷徑' : '打開捷徑'}</button></div>
+      <div class="opt"><h3>2　測試</h3><p>小嗶會發一則通知給自己，走完整條路回來才算通。</p><button class="${!passed && setup === 'back' ? 'main' : ''}" data-test ${setup === 'wait' ? 'disabled' : ''}>${setup === 'wait' ? '等待中' : passed ? '再測一次' : '測試一下'}</button>${say ? `<p role="status" class="${setup === 'denied' || setup === 'timeout' ? 'flag' : ''}">${say}</p>` : ''}</div>
+      <details class="gap" ${RECIPE ? '' : 'open'}><summary><b>${RECIPE ? '想自己設定，或要多加 App' : '捷徑裡要做的事'}</b></summary><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
+      <ol class="steps"><li>點<b>自動化</b>，選<b>通知</b>。App 加入<b>嗶一筆</b>（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。</li>
+      <li>在最下面搜尋<b>嗶一筆</b>，選<b>收下付款通知</b>。</li>
+      <li>標題、內文、時間三格，都點一下 →<b>選取變數</b>→<b>通知</b>，再點一次選同名的那一項。App 那格最後要選<b>套件識別碼</b>。</li>
+      <li>點自動化旁邊的箭頭，把開關<b>打開</b>。</li></ol></details>
+      <details><summary><b>測試通了，但付款沒有進來</b></summary><ul class="steps"><li>那家銀行的 App 要加進自動化。</li><li>App 如果用 Face ID 鎖住，通知不會交給捷徑，要先解除。</li><li>通知要顯示預覽，不然讀不到金額。</li><li>把那則通知複製，貼在這裡看讀不讀得到，只試讀不會記。</li></ul><label class="f"><span>通知內文</span><textarea id="try" rows="3" placeholder="您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡"></textarea></label><p id="tryout" role="status"></p></details>
+      <details><summary><b>哪些不會記</b></summary><p>驗證碼、交易失敗、帳單提醒、廣告、LINE 聊天都會略過，而且內文不會存進手機。</p>${(S().skipped || []).length ? `<table><tr><th>時間</th><th>來源</th><th>為什麼沒記</th></tr>${S().skipped.slice(0, 8).map((s) => `<tr><td>${md(s.at)}</td><td>${esc(s.app)}</td><td>${esc(s.why)}</td></tr>`).join('')}</table>` : ''}</details>
+      <details><summary><b>還沒升級 iOS 27</b></summary><p>自動化改選<b>交易</b>，動作選<b>收下 Apple Pay 付款</b>。只有感應 Apple Pay 會觸發，LINE Pay 和掃碼付款抓不到。</p></details></div>`;
+  }
   const sk = S().skipped || [];
   const sheet = `${LIVE ? '' : `<p>通知一到就寫進你自己的 Google 試算表，不用再匯入。要花比較多時間設定，而且試算表和這裡的「我的帳本」是兩本，看帳要開試算表那邊的網址。</p><h3>先蓋好試算表</h3>
     <ol class="steps"><li>開一份空白的 Google 試算表，點<b>擴充功能 → Apps Script</b>。</li>
@@ -2255,7 +2260,8 @@ const ACT = {
   group: async (v) => { const g = groupsOf(pending()).find((x) => x.k === v); if (g) await saveGroups([g]); },
   allgroups: async () => saveGroups(groupsOf(pending()).filter((g) => g.cat && g.known)),
   join: async (v, b, box) => { const a = rowOf(box.dataset.form), x = rowOf(v), r = await run('join', { id: a.id, into: v }); if (r.error) return toast(r.error); $('dlg').close(); toast('併成一筆了', '復原', () => undo([{ row: x }, { row: a }])); },
-  tell: (v) => PHONE.postMessage({ op: v }),
+  setup: () => { setup = ''; PHONE.postMessage({ op: 'setup', link: RECIPE }); },
+  test: () => { setup = 'wait'; passed = 0; draw(); PHONE.postMessage({ op: 'test' }); },
   boxtext: () => copy('@@嗶｜ ｜ \n \n ', '複製好了，貼進捷徑的文字動作'),
   demoinv: async () => { const r = await run('bring', { text: demoInvoices(now()) }); go('wait'); toast(brought(r).said); draw(); },
   sim: async () => { const t = SAMPLES[Math.floor(Math.random() * 3)], m = fill(t, Math.floor(Math.random() * 3)); beep(); const r = await run('ingest', { msg: { ...m, at: now() } }); toast({ added: '嗶！多了一筆待確認', merged: '兩則通知是同一筆，併好了', repeat: '這則剛剛收過了' }[r.result] || r.error || '這則不用記'); },
@@ -2407,6 +2413,7 @@ if (LIVE) {
       if (more && mode === 'mine' && document.hasFocus()) beep();
       if (mode === 'mine' && !$('adder').open) draw();
     };
+    window.beepSetup = (what) => { if (what === 'passed') { passed = now(); setup = ''; beep(); } else setup = what; if ($('dlg').open || $('adder').open) return; if (tab === 'more' && page === 'phone') draw(); else if (what === 'back') go('more', 'phone'); if (what === 'passed') toast('通了！之後付款會自己記'); };
     window.beepFull = () => { canSave = false; drawWhere(); toast('手機空間不夠，沒有存到'); };
     PHONE.postMessage({ op: 'ready' });
   }

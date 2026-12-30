@@ -10,28 +10,55 @@ struct BookView: UIViewRepresentable {
 
 /// 網頁和手機之間只有幾件事：存帳本、收通知、分享檔案、打開捷徑
 @MainActor
-final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
+final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UNUserNotificationCenterDelegate {
+    static let back = Notification.Name("beep.back")
+    private var testing: Task<Void, Never>?
     private(set) var web: WKWebView!
     private var ready = false
 
     func make() -> WKWebView {
         let c = WKWebViewConfiguration()
         c.userContentController.add(Weak(self), name: "beep")
-        c.userContentController.addUserScript(WKUserScript(source: "window.__beepBook=\(Self.quoted(Inbox.loadBook()));window.__beepLast=\(Self.last());", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.userContentController.addUserScript(WKUserScript(source: Self.start(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: c)
         web.uiDelegate = self; web.navigationDelegate = self
         web.isOpaque = false; web.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.071, green: 0.094, blue: 0.114, alpha: 1) : UIColor(red: 1, green: 0.996, blue: 0.98, alpha: 1) }
         web.scrollView.contentInsetAdjustmentBehavior = .never
         if let u = Bundle.main.url(forResource: "index", withExtension: "html") { web.loadFileURL(u, allowingReadAccessTo: u) }
         NotificationCenter.default.addObserver(forName: Inbox.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.push() } }
+        NotificationCenter.default.addObserver(forName: Inbox.passed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.testing?.cancel(); self?.tell("passed") } }
+        NotificationCenter.default.addObserver(forName: Self.back, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated {
+            // 剛從捷徑回來，就請他測試
+            guard let self, self.ready, UserDefaults.standard.bool(forKey: "wentOut") else { return }
+            UserDefaults.standard.set(false, forKey: "wentOut"); self.tell("back")
+        } }
+        UNUserNotificationCenter.current().delegate = self
         return web
     }
+
+    private func tell(_ what: String) { web.evaluateJavaScript("window.beepSetup&&window.beepSetup('\(what)')") }
+
+    /// 真的發一則通知，讓捷徑的自動化接到、再送回來。整條路都走過才算通
+    private func test() {
+        testing?.cancel()
+        testing = Task { [weak self] in
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert, .badge])) == true else { self?.tell("denied"); return }
+            UserDefaults.standard.set(true, forKey: "askedBadge")
+            let c = UNMutableNotificationContent(); c.title = "消費通知"; c.body = "消費 NT$1，商店:\(Inbox.testShop)"
+            try? await center.add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)))
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled { self?.tell("timeout") }
+        }
+    }
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
 
     /// JSON 文字可以直接當成 JavaScript 字串，換行符號另外處理
     static func quoted(_ s: String?) -> String {
         guard let s, let d = try? JSONEncoder().encode(s), let t = String(data: d, encoding: .utf8) else { return "null" }
         return t.replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
+    static func start() -> String { "window.__beepBook=\(quoted(Inbox.loadBook()));window.__beepLast=\(last());window.__beepPassed=\(Int(UserDefaults.standard.double(forKey: "passed")));" }
     static func last() -> String {
         guard let o = UserDefaults.standard.dictionary(forKey: "last"), let d = try? JSONSerialization.data(withJSONObject: o) else { return "null" }
         return String(data: d, encoding: .utf8) ?? "null"
@@ -53,8 +80,11 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
             // 帳本寫成功了，才能把通知刪掉
             if Inbox.saveBook(text) { Inbox.done(b["took"] as? [String] ?? []) } else { web.evaluateJavaScript("window.beepFull&&window.beepFull()") }
             badge(b["wait"] as? Int ?? 0)
-        case "sample": Inbox.receive(Notice(app: "測試", title: "消費通知", body: "您的信用卡末四碼1234消費新臺幣1元，商店:嗶一筆測試", at: Date.now.timeIntervalSince1970 * 1000))
-        case "shortcuts": if let u = URL(string: "shortcuts://") { UIApplication.shared.open(u) }
+        case "test": test()
+        case "setup":
+            // 只打開捷徑，其他網址不收
+            let link = b["link"] as? String ?? ""
+            if let u = URL(string: link.hasPrefix("https://www.icloud.com/shortcuts/") ? link : "shortcuts://create-shortcut") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(u) }
         case "share": share(b["name"] as? String ?? "嗶一筆.txt", b["text"] as? String ?? "")
         default: break
         }
@@ -89,7 +119,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
         ready = false
         let c = w.configuration.userContentController; c.removeAllUserScripts()
-        c.addUserScript(WKUserScript(source: "window.__beepBook=\(Self.quoted(Inbox.loadBook()));window.__beepLast=\(Self.last());", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.addUserScript(WKUserScript(source: Self.start(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         w.reload()
     }
 }

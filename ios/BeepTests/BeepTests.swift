@@ -24,6 +24,12 @@ final class BeepTests: XCTestCase {
         XCTAssertFalse(all.contains("482913")); XCTAssertTrue(all.contains("驗證碼"))
     }
 
+    func test測試通知只回報通了_不會多一筆帳() async throws {
+        UserDefaults.standard.removeObject(forKey: "passed")
+        _ = try await send("", "消費通知", "消費 NT$1，商店:嗶一筆測試")
+        XCTAssertGreaterThan(UserDefaults.standard.double(forKey: "passed"), 0); XCTAssertTrue(Inbox.waiting().isEmpty)
+    }
+
     func testApplePay交易() async throws {
         let i = ReceiveApplePay(); i.merchant = "全聯福利中心"; i.amount = "NT$286"; i.card = "示範卡"
         let said = try await i.perform().value

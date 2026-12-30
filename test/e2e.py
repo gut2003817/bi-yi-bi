@@ -224,8 +224,11 @@ with sync_playwright() as p:
     g = page(390, 844, init=PHONE); ok('App 版一開始就說準備好了', g.evaluate("__sent.some(m=>m.op==='ready')"))
     g.evaluate("window.beepInbox([{id:'1',notice:{app:'LINE',title:'LINE錢包',body:'LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫',at:Date.now()-6e4}},{id:'2',notice:{app:'示範銀行',title:'消費通知',body:'您的信用卡末四碼1234消費新臺幣35元，商店:連加*統一超商-天鑫',at:Date.now()-3e4}},{id:'3',skip:{app:'示範銀行',why:'驗證碼',at:Date.now()}}],{app:'示範銀行',at:Date.now(),said:'統一超商-天鑫 $35'})"); g.wait_for_timeout(100)
     m = g.evaluate("__sent.filter(m=>m.op==='save').pop()"); ok('App 交來的通知進待記錄，存好才說收到', n(g) == 1 and m['took'] == ['1', '2', '3'] and m['wait'] == 1 and '統一超商' in m['text'])
-    sub(g, 'phone'); t = g.inner_text('main'); ok('App 版的設定頁是捷徑動作，看得到上次收到什麼', '收下付款通知' in t and '統一超商-天鑫 $35' in t and '驗證碼' in t and 'Google' not in t)
-    g.click('[data-tell=shortcuts]'); tab(g, 'wait'); g.click('[data-find]'); g.click('[data-csv]') if g.is_enabled('[data-csv]') else None; ok('打開捷徑由 App 處理', g.evaluate("__sent.some(m=>m.op==='shortcuts')"))
+    sub(g, 'phone'); t = g.inner_text('main'); ok('App 版的設定頁只有兩步：加入捷徑、測試', '1　加入捷徑' in t and '2　測試' in t and 'Google' not in t)
+    g.click('[data-setup]'); ok('按一下就請 App 打開捷徑', g.evaluate("__sent.some(m=>m.op==='setup')")); tab(g, 'wait'); g.evaluate("window.beepSetup('back')"); g.wait_for_timeout(80)
+    ok('從捷徑回來，自動帶到測試', '按一下，看看有沒有通' in g.inner_text('main') and 'main' in g.get_attribute('[data-test]', 'class')); g.screenshot(path='/tmp/setup1.png')
+    g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關還沒打開' in g.inner_text('main'))
+    g.evaluate("window.beepSetup('passed')"); g.wait_for_timeout(60); ok('通了會說', '通了，之後付款會自己記' in g.inner_text('main') and n(g) == 1); g.evaluate("document.querySelector('#toast').hidden=true"); g.screenshot(path='/tmp/setup2.png')
     # 試算表版
     g = page(init=SHEET); g.wait_for_selector('.todo')
     ok('試算表版：沒有示範切換，店名裡的標籤不會被執行', g.is_hidden('#modes') and g.locator('#stage img').count() == 0 and '<img' in g.inner_text('.todo') and '試算表' in g.inner_text('#where'))
