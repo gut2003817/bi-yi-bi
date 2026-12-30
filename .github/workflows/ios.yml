@@ -1,7 +1,7 @@
 name: iPhone App
 on:
   push:
-    paths: ['ios/**', 'core/**', 'web/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'core/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 concurrency:
   group: ios
@@ -9,9 +9,22 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # 先只編譯，幾分鐘就知道有沒有打錯
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 編譯
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: |BUILD" | grep -v "appintents" | sort -u
   test:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,8 +45,14 @@ jobs:
       - name: 截圖
         run: |
           xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
-          xcrun simctl launch "$SIM" com.gut2003817.beep -sample
-          sleep 12
-          xcrun simctl io "$SIM" screenshot shot.png
-          sips -Z 1100 -s format jpeg -s formatOptions 55 shot.png --out shot.jpg >/dev/null
-          echo "SHOT $(base64 -i shot.jpg | tr -d '\n')"
+          shot() {
+            xcrun simctl terminate "$SIM" com.gut2003817.beep 2>/dev/null || true
+            xcrun simctl launch "$SIM" com.gut2003817.beep -sample $2 >/dev/null
+            sleep ${3:-7}
+            xcrun simctl io "$SIM" screenshot shot.png 2>/dev/null
+            sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
+            echo "SHOT-$1 $(base64 -i shot.jpg | tr -d '\n')"
+          }
+          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot data -data; shot add -add; shot edit -edit
+          xcrun simctl ui "$SIM" appearance dark
+          shot darkhome ""

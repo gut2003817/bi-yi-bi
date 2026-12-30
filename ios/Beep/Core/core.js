@@ -882,4 +882,746 @@ function apply(state, op, a, now) {
   return { state, error: '不支援的操作' };
 }
 
-function beepRead(text) { const p = parse(JSON.parse(text)); return JSON.stringify(p.ok ? { ok: true, amount: p.amount, merchant: p.merchant } : { ok: false, why: p.why }); }
+// 看得懂錢去哪。每一句結論都由帳目算出來，資料不夠就說不夠，不硬湊。
+
+
+
+
+const cent = (n) => Math.round(n * 100) / 100;
+const total = (R) => cent(R.reduce((s, r) => s + cost(r), 0));
+// 和 summary 用同一套標準：台幣、已確認、不含代墊
+const spending = (rows, from, to) => rows.filter((r) => r.status === 'done' && r.cur === 'TWD' && !r.claim && (r.type === 'spend' || r.type === 'refund') && r.at >= from && r.at < to);
+
+// 這個月還沒過完時，只拿上個月的同一段日子來比，不然月初永遠「比上月少」
+function windows(ym, now) {
+  const cur = monthSpan(ym), prev = monthSpan(addMonths(ym, -1));
+  const partial = ym === monthOf(now) && tw(now).d < cur.days;
+  const day = partial ? tw(now).d : cur.days;
+  return { cur, prev, partial, day, curTo: partial ? fromTw(cur.y, cur.m, day + 1) : cur.to, prevTo: partial && day < prev.days ? fromTw(prev.y, prev.m, day + 1) : prev.to };
+}
+
+const MIN_ROWS = 5;
+function comparable(rows, ym, now) {
+  const w = windows(ym, now), a = spending(rows, w.cur.from, w.curTo), b = spending(rows, w.prev.from, w.prevTo);
+  const first = rows.reduce((t, r) => (r.status === 'done' && r.at < t ? r.at : t), Infinity);
+  let why = '';
+  if (ym > monthOf(now)) why = '這個月還沒開始。';
+  else if (!a.length) why = '這個月還沒有紀錄。';
+  else if (first === Infinity || first >= w.prev.to) why = '上個月沒有紀錄，下個月就能開始比較。';
+  // 上個月中途才開始記的話，「比上月多」只是因為上月沒記，不是真的花比較多
+  else if (first > w.prev.from + 3 * DAY) { const p = tw(first); why = `上個月從 ${p.m}/${p.d} 才開始記，先不比較。`; }
+  else if (a.length < MIN_ROWS || b.length < MIN_ROWS) why = `兩個月都要有 ${MIN_ROWS} 筆以上才比較，現在是 ${a.length} 筆和上月 ${b.length} 筆。`;
+  return { ...w, a, b, ok: !why, why };
+}
+
+const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+const partOf = (h) => (h < 5 ? '深夜' : h < 11 ? '早上' : h < 14 ? '中午' : h < 17 ? '下午' : h < 23 ? '晚上' : '深夜');
+// 找出差額主要從哪裡來。要能解釋一半以上，而且不是只有一次的巧合，才說得出口
+function cause(a, b, delta) {
+  const sign = Math.sign(delta), need = Math.abs(delta) / 2, out = [];
+  const group = (key, label, weight) => {
+    const g = new Map();
+    const add = (R, s) => R.forEach((r) => { const k = key(r); if (!k) return; const o = g.get(k) || { d: 0, n: 0, r }; o.d += s * cost(r); if (s === sign) { o.n++; o.r = r; } g.set(k, o); });
+    add(a, 1); add(b, -1);
+    for (const [k, o] of g) if (o.d * sign >= need && o.n >= 2) out.push({ text: label(k, o), score: Math.min(o.d * sign, Math.abs(delta) * 1.2) * weight });
+  };
+  group((r) => (r.noTime ? '' : WEEK[tw(r.at).dow] + partOf(tw(r.at).h)), (k) => k, 1.3);
+  group((r) => shop(r.merchant), (k, o) => `「${o.r.merchant}」`, 1.2);
+  group((r) => WEEK[tw(r.at).dow], (k) => k, 1);
+  if (sign > 0) for (const r of a) if (cost(r) >= need) { const p = tw(r.at); out.push({ text: ` ${p.m}/${p.d} ${r.merchant ? `在「${r.merchant}」` : ''}那筆 ${cost(r).toLocaleString('en-US')} 元`, score: cost(r) }); }
+  out.sort((x, y) => y.score - x.score || (x.text < y.text ? -1 : 1));
+  return out[0] ? out[0].text : '';
+}
+
+const yuan = (n) => `${Math.round(Math.abs(n)).toLocaleString('en-US')} 元`;
+function monthReport(rows, ym, now) {
+  const c = comparable(rows, ym, now), sum = total(c.a), before = total(c.b);
+  const names = [...new Set([...c.a, ...(c.ok ? c.b : [])].map((r) => r.cat || '沒有分類'))];
+  const of = (R, n) => R.filter((r) => (r.cat || '沒有分類') === n);
+  const cats = names.map((name) => { const x = of(c.a, name), y = of(c.b, name); return { name, now: total(x), before: c.ok ? total(y) : null, count: x.length }; }).sort((x, y) => y.now - x.now || (y.before || 0) - (x.before || 0));
+  const says = [], vs = c.partial ? '上月同期' : '上月';
+  if (c.ok) {
+    const d = sum - before;
+    says.push(Math.abs(d) < Math.max(50, before * 0.03) ? `總共花的和${vs}差不多。` : `總共比${vs}${d > 0 ? '多' : '少'} ${yuan(d)}。`);
+    const moved = cats.map((x) => ({ ...x, d: x.now - x.before })).filter((x) => Math.abs(x.d) >= 100 && Math.abs(x.d) >= x.before * 0.1);
+    for (const pick of [moved.filter((x) => x.d > 0).sort((x, y) => y.d - x.d)[0], moved.filter((x) => x.d < 0).sort((x, y) => x.d - y.d)[0]]) {
+      if (!pick) continue;
+      const why = cause(of(c.a, pick.name), of(c.b, pick.name), pick.d);
+      says.push(`${pick.name}比${vs}${pick.d > 0 ? '多' : '少'} ${yuan(pick.d)}${why ? `，主要是${why}` : ''}。`);
+    }
+  }
+  return { ym, total: sum, before: c.ok ? before : null, partial: c.partial, day: c.day, vs, cats, says, why: c.why, count: c.a.length };
+}
+
+function daily(rows, ym) {
+  const s = monthSpan(ym), out = Array.from({ length: s.days }, (_, i) => ({ day: i + 1, sum: 0, count: 0 }));
+  for (const r of spending(rows, s.from, s.to)) { const o = out[tw(r.at).d - 1]; o.sum = cent(o.sum + cost(r)); o.count++; }
+  return out;
+}
+
+function topShops(rows, ym, n = 5) {
+  const s = monthSpan(ym), g = new Map();
+  for (const r of spending(rows, s.from, s.to)) {
+    const k = shop(r.merchant); if (!k || r.type !== 'spend') continue;
+    const o = g.get(k) || { name: r.merchant, at: 0, count: 0, sum: 0 };
+    if (r.at > o.at) { o.at = r.at; o.name = r.merchant; }
+    o.count++; o.sum = cent(o.sum + cost(r)); g.set(k, o);
+  }
+  return [...g.values()].sort((a, b) => b.count - a.count || b.sum - a.sum || (a.name < b.name ? -1 : 1)).slice(0, n);
+}
+
+function budgetsOf(rows, ym, budgets, now) {
+  const s = monthSpan(ym), R = spending(rows, s.from, s.to), p = ym === monthOf(now) ? daysIn(s.y, s.m) - tw(now).d : 0;
+  return Object.entries(budgets || {}).map(([name, limit]) => { const used = total(R.filter((r) => r.cat === name)); return { name, limit, used, left: cent(limit - used), days: p }; }).sort((a, b) => b.used / b.limit - a.used / a.limit);
+}
+
+// 快速記帳時的捷徑：最近兩個月最常去的店
+function usual(rows, now, n = 4) {
+  const g = new Map();
+  for (const r of rows) {
+    const k = shop(r.merchant);
+    if (r.status !== 'done' || r.type !== 'spend' || !k || r.at < now - 60 * DAY) continue;
+    const o = g.get(k) || { name: r.merchant, count: 0, at: 0 };
+    o.count++; if (r.at > o.at) { o.at = r.at; o.name = r.merchant; }
+    g.set(k, o);
+  }
+  return [...g.values()].filter((o) => o.count > 1).sort((a, b) => b.count - a.count || b.at - a.at).slice(0, n).map((o) => o.name);
+}
+
+// 分類為什麼這樣猜。習慣只存次數，所以回頭找是哪一筆確認造成的
+function reason(row, rows) {
+  if (row.how !== 'mine') return row.why || '';
+  const k = shop(row.merchant);
+  const src = rows.filter((r) => r.id !== row.id && r.status === 'done' && r.cat === row.cat && shop(r.merchant) === k).sort((a, b) => b.at - a.at)[0];
+  if (!src) return row.why;
+  const p = tw(src.at);
+  return `${row.why}，最近一次是 ${p.m}/${p.d} 的「${src.merchant}」`;
+}
+
+// 買了什麼、哪些東西變貴了。發票明細只有品名和小計，沒有數量，
+// 所以「92 元」可能是一瓶也可能是兩瓶。單價用最常出現的小計來估，看不出來就不說
+
+
+
+
+const NOT_GOODS = /折扣|折抵|折價|優惠|點數|購物袋|塑膠袋|提袋|運費|手續費|服務費|稅|找零|四捨五入/;
+const itemKey = (s) => String(s).normalize('NFKC').toLowerCase().replace(/[\s*＊#·.,，。()（）[\]【】]+/g, '');
+const rowsWith = (rows) => rows.filter((r) => r.status === 'done' && r.type === 'spend' && r.cur === 'TWD' && Array.isArray(r.items));
+
+function topItems(rows, ym, n = 8) {
+  const s = monthSpan(ym), g = new Map();
+  for (const r of spending(rowsWith(rows), s.from, s.to)) for (const [name, v] of r.items) {
+    const k = itemKey(name); if (!k || !(v > 0) || NOT_GOODS.test(name)) continue;
+    const o = g.get(k) || { name, count: 0, sum: 0 };
+    o.count++; o.sum += v; g.set(k, o);
+  }
+  return [...g.values()].map((o) => ({ ...o, sum: Math.round(o.sum) })).sort((a, b) => b.count - a.count || b.sum - a.sum || (a.name < b.name ? -1 : 1)).slice(0, n);
+}
+
+// 出現最多次的小計。並列時取低的，因為一次買兩個只會變高
+function mode(list) {
+  const c = new Map(); for (const v of list) c.set(v, (c.get(v) || 0) + 1);
+  const [v, n] = [...c].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [0, 0];
+  return { v, n };
+}
+const TIMES = 2; // 新舊價格都要看過兩次，不然可能只是那次買了別的規格
+const SPAN = 60 * DAY;
+// 同一家店的同一樣東西才比。基準是最近 60 天和再往前 60 天
+function priceMoves(rows, now) {
+  const g = new Map();
+  for (const r of rowsWith(rows)) for (const [name, v] of r.items) {
+    const k = itemKey(name); if (!k || !(v > 0) || NOT_GOODS.test(name) || r.at > now || r.at < now - 2 * SPAN) continue;
+    const id = `${brand(r.merchant)}|${k}`, o = g.get(id) || { name, shop: r.merchant, all: [] };
+    o.all.push([r.at, v]); g.set(id, o);
+  }
+  const seen = [], moves = [];
+  for (const o of g.values()) {
+    const a = mode(o.all.filter(([t]) => t < now - SPAN).map((x) => x[1])), b = mode(o.all.filter(([t]) => t >= now - SPAN).map((x) => x[1]));
+    if (a.n < TIMES || b.n < TIMES) continue;
+    const k = b.v / a.v;
+    if (k > 1.5 || k < 0.67) continue; // 差這麼多比較像換了容量或一次買兩個
+    const buys = o.all.filter(([t]) => t >= now - SPAN).length;
+    seen.push({ k, w: a.v * buys });
+    if (Math.abs(k - 1) >= 0.01) moves.push({ name: o.name, shop: o.shop, from: a.v, to: b.v, at: Math.min(...o.all.filter(([, v]) => v === b.v).map((x) => x[0])), pct: Math.round((k - 1) * 1000) / 10, buys });
+  }
+  // 自己的物價：用自己實際買的次數加權。少於三樣就不算，免得一瓶牛奶代表全部
+  const w = seen.reduce((s, x) => s + x.w, 0);
+  return { moves: moves.sort((a, b) => Math.abs((b.to - b.from) * b.buys) - Math.abs((a.to - a.from) * a.buys)), basket: seen.length >= 3 ? { count: seen.length, pct: Math.round((seen.reduce((s, x) => s + x.k * x.w, 0) / w - 1) * 1000) / 10 } : null };
+}
+
+// 從帳目找出每月重複的訂閱與帳單。
+// 誤報比漏報討厭：每天喝的咖啡、每月剛好剪一次頭髮都不該被當成訂閱，所以條件偏嚴。
+
+
+
+const PERIODS = [{ months: 1, min: 23, max: 38 }, { months: 2, min: 52, max: 69 }];
+// 訂閱會漲價、水電費每期不同，所以容許金額變動；其他分類要金額一樣才算
+const LOOSE = { 娛樂訂閱: 0.35, 住家帳單: 0.6 };
+const near = (a, b, tol) => Math.abs(a - b) <= Math.max(1, Math.max(a, b) * tol);
+
+// 某年某月的第 anchor 天，31 號遇到小月就算月底
+const slot = (y, m, anchor) => { const i = y * 12 + m - 1, yy = Math.floor(i / 12), mm = (i % 12) + 1; return fromTw(yy, mm, Math.min(anchor, daysIn(yy, mm)), 12); };
+function closest(t, anchor) {
+  const p = tw(t);
+  return [-1, 0, 1].map((k) => ({ y: p.y, m: p.m + k, off: Math.round((t - slot(p.y, p.m + k, anchor)) / DAY) })).sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0];
+}
+// 找一個「幾號」，讓每次扣款離它最近。帳單遇假日會晚幾天，差太多就不是固定扣款
+function anchorOf(chain) {
+  let best = null;
+  for (let a = 1; a <= 31; a++) {
+    const offs = chain.map((r) => Math.abs(closest(r.at, a).off)), worst = Math.max(...offs), sum = offs.reduce((x, y) => x + y, 0);
+    if (!best || worst < best.worst || (worst === best.worst && sum < best.sum)) best = { a, worst, sum };
+  }
+  return best;
+}
+function chainOf(pool, tol, P) {
+  const chain = [pool[pool.length - 1]];
+  for (let i = pool.length - 2; i >= 0; i--) {
+    const gap = (chain[0].at - pool[i].at) / DAY;
+    if (gap >= P.min && gap <= P.max && near(pool[i].amount, chain[0].amount, tol)) chain.unshift(pool[i]);
+  }
+  // 中間還有其他金額相近的消費，代表只是常去，不是固定扣款
+  const extra = pool.filter((r) => !chain.includes(r) && r.at > chain[0].at - 20 * DAY && chain.some((c) => near(r.amount, c.amount, tol)));
+  return extra.length ? [] : chain;
+}
+
+function recurring(rows, now, ignore = {}) {
+  const groups = new Map();
+  for (const r of rows) {
+    const k = shop(r.merchant);
+    if (r.status !== 'done' || r.type !== 'spend' || !k || !(r.amount > 0) || (Object.prototype.hasOwnProperty.call(ignore, k) && ignore[k])) continue;
+    const g = `${k}|${r.cur}`;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(r);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    let pool = [...list].sort((a, b) => a.at - b.at);
+    // 同一個店名可能有兩個訂閱，例如 Apple 的雲端空間和音樂，所以抓到一條之後再看剩下的
+    for (let turn = 0; pool.length > 1 && turn < 12; turn++) {
+      const last = pool[pool.length - 1], tol = LOOSE[last.cat] || 0;
+      const found = (tol ? [tol, 0] : [0]).flatMap((t) => PERIODS.map((P) => ({ P, chain: chainOf(pool, t, P) }))).map((x) => ({ ...x, anchor: x.chain.length > 1 ? anchorOf(x.chain) : null }))
+        .filter((x) => x.anchor && x.chain.length >= (tol ? 2 : 3) && x.anchor.worst <= (tol ? 5 : 2)).sort((a, b) => b.chain.length - a.chain.length)[0];
+      if (found) out.push(describe(found, now));
+      pool = pool.filter((r) => (found ? !found.chain.includes(r) : !near(r.amount, last.amount, 0)));
+    }
+  }
+  const live = out.filter((x) => !x.stopped), sure = live.filter((x) => x.sure && x.cur === 'TWD');
+  return { list: live.sort((a, b) => a.next - b.next), stopped: out.filter((x) => x.stopped), year: Math.round(sure.reduce((s, x) => s + x.year, 0)), month: Math.round(sure.reduce((s, x) => s + x.year / 12, 0)) };
+}
+function describe({ P, chain, anchor }, now) {
+  const last = chain[chain.length - 1], at = closest(last.at, anchor.a), next = slot(at.y, at.m + P.months, anchor.a);
+  let rise = null;
+  // 之前要先穩定過，才說得上漲價。水電費每期都不同，不會跳出來煩人
+  for (let i = 2; i < chain.length; i++) if (chain[i].amount > chain[i - 1].amount && chain[i - 1].amount === chain[i - 2].amount && now - chain[i].at < 100 * DAY) rise = { from: chain[i - 1].amount, to: chain[i].amount, at: chain[i].at };
+  return { name: last.merchant, cat: last.cat, cur: last.cur, amount: last.amount, months: P.months, count: chain.length, sure: chain.length >= 3, lastAt: last.at, next, late: now > next + 5 * DAY, stopped: now > next + 15 * DAY, day: anchor.a, year: (last.amount * 12) / P.months, varies: new Set(chain.map((r) => r.amount)).size > 1, rise, ids: chain.map((r) => r.id) };
+}
+
+// 跟帳單對帳。第一步把貼上的表格變成一行一筆，第二步和帳本比對。
+
+
+
+
+
+function splitCsv(text, sep) {
+  const rows = []; let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"' && !cell.trim()) { quoted = true; cell = ''; }
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n') { rows.push([...row, cell]); row = []; cell = ''; }
+    else cell += c;
+  }
+  rows.push([...row, cell]);
+  return rows;
+}
+// 從 PDF 帳單複製出來的常常只有空白分隔，靠「開頭是日期、後面有金額」拆開
+function splitLoose(line) {
+  const w = line.trim().split(/\s+/), dates = [];
+  while (w.length && dates.length < 2 && !Number.isNaN(dateOf(w[0], Date.now()))) dates.push(w.shift());
+  if (!dates.length) return [line.trim()];
+  let i = w.length - 1;
+  while (i >= 0 && Number.isNaN(moneyOf(w[i]))) i--;
+  return i < 0 ? [...dates, w.join(' ')] : [dates[0], dates[1] || '', w.slice(0, i).join(' '), w[i]];
+}
+function table(input) {
+  const text = String(input == null ? '' : input).slice(0, 400000).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return [];
+  const lines = text.split('\n').slice(0, 3000);
+  // 用「最多行都切得出三格以上」決定分隔符號，金額裡的千分位逗號才不會誤導
+  const score = (sep) => splitCsv(lines.slice(0, 40).join('\n'), sep).filter((r) => r.length >= 3).length;
+  const best = ['\t', ',', ';', '|'].map((s) => [s, score(s)]).sort((a, b) => b[1] - a[1])[0];
+  const rows = best[1] >= Math.max(1, Math.min(40, lines.length) / 3) && !(best[0] === ',' && lines.some((l) => /^\s*\d{1,4}\/\d{1,2}\S*\s/.test(l) && l.split(',').length < 4)) ? splitCsv(lines.join('\n'), best[0]) : lines.map(splitLoose);
+  return rows.map((r) => r.map((c) => clean(c).slice(0, 120))).filter((r) => r.some(Boolean));
+}
+
+function dateOf(s, now) {
+  const t = clean(s);
+  let m = t.match(/^(\d{4}|\d{3})[/\-.年](\d{1,2})[/\-.月](\d{1,2})日?(?:\s.*)?$/) || t.match(/^(20\d\d|1[01]\d)(\d\d)(\d\d)$/);
+  if (m) { const y = Number(m[1]); return dateAt(y < 1000 ? y + 1911 : y, Number(m[2]), Number(m[3]), 12); }
+  m = t.match(/^(\d{1,2})[/\-月](\d{1,2})日?(?:\s.*)?$/);
+  if (!m) return NaN;
+  const y = tw(now).y, a = dateAt(y, Number(m[1]), Number(m[2]), 12);
+  return a > now + 3 * DAY ? dateAt(y - 1, Number(m[1]), Number(m[2]), 12) : a;
+}
+function moneyOf(s) {
+  const t = clean(s).replace(/\s/g, '');
+  const m = t.match(/^(\()?([-+])?(?:NT\$?|TWD|\$)?([-+])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:元|TWD)?(\))?(-|CR)?$/i);
+  if (!m) return NaN;
+  const v = Number(m[4].replace(/,/g, '') + (m[5] || ''));
+  return m[1] || m[2] === '-' || m[3] === '-' || m[7] ? -v : v;
+}
+
+// 猜每一欄是什麼。猜錯可以在畫面上改，所以這裡只求大多數情況正確
+function guess(T, now) {
+  const w = Math.max(0, ...T.map((r) => r.length)), cols = Array.from({ length: w }, (_, i) => i);
+  // 標題列：前十列裡第一個沒有日期、但有「日期」和「金額」類字眼的
+  const head = T.slice(0, 10).findIndex((r) => r.some((c) => /日/.test(c) && Number.isNaN(dateOf(c, now))) && r.some((c) => /金額|支出|提出|借方|消費額/.test(c)));
+  const H = head >= 0 ? T[head] : [], body = T.slice(head + 1);
+  const rate = (i, f) => body.filter((r) => f(r[i] || '')).length / Math.max(1, body.length);
+  const name = (i, re) => re.test(H[i] || '');
+  const dates = cols.map((i) => [i, rate(i, (c) => !Number.isNaN(dateOf(c, now)))]).filter((x) => x[1] > 0.4).map((x) => x[0]);
+  const date = dates.find((i) => name(i, /消費|交易/)) ?? dates[0] ?? -1;
+  const nums = cols.filter((i) => !dates.includes(i) && rate(i, (c) => c !== '' && !Number.isNaN(moneyOf(c))) > 0.25 && !name(i, /卡|末|餘額|結餘|外幣|匯率|期數|序|編號/));
+  // 每一列都同樣四碼的多半是卡號
+  const real = nums.filter((i) => !(nums.length > 1 && body.length > 1 && new Set(body.map((r) => r[i])).size === 1 && /^\d{4}$/.test(body[0][i] || '')));
+  const amount = real.find((i) => name(i, /支出|提出|借方/)) ?? real.find((i) => name(i, /[新台臺].*金額|TWD/)) ?? real.find((i) => name(i, /金額|消費額/)) ?? real[real.length - 1] ?? -1;
+  const credit = real.find((i) => i !== amount && name(i, /存入|收入|貸方/)) ?? -1;
+  const texts = cols.filter((i) => !dates.includes(i) && !nums.includes(i));
+  const len = (i) => body.reduce((s, r) => s + new Set(clean(r[i] || '').replace(/[\d\s]/g, '')).size, 0);
+  const desc = texts.find((i) => name(i, /說明|明細|商店|店|摘要|內容|項目|備註/)) ?? [...texts].sort((a, b) => len(b) - len(a))[0] ?? -1;
+  const vals = body.map((r) => moneyOf(r[amount] || '')).filter((v) => !Number.isNaN(v) && v !== 0);
+  return { head, date, desc, amount, credit, flip: vals.length > 1 && vals.filter((v) => v < 0).length > vals.length / 2, width: w };
+}
+
+const PAYMENT = /繳款|自動扣繳|繳卡|感謝您|前期應繳|本期應繳|上期|帳單金額|轉帳繳|信用卡款/;
+// amount 一律轉成「正的是花掉，負的是退回」
+function linesOf(T, map, now) {
+  const lines = [], bad = [], paid = [], seen = {};
+  T.slice(map.head + 1).forEach((r, i) => {
+    const at = dateOf(r[map.date] || '', now), desc = mask(r[map.desc] || '').slice(0, 30);
+    let v = moneyOf(r[map.amount] || '');
+    if (Number.isNaN(v) && map.credit >= 0) { const c = moneyOf(r[map.credit] || ''); if (c > 0) return void paid.push(desc); }
+    if (Number.isNaN(at) || Number.isNaN(v) || !v) { if (r.filter(Boolean).length > 1) bad.push(i + map.head + 2); return; }
+    if (map.flip) v = -v;
+    if (PAYMENT.test(desc)) { paid.push(desc); return; }
+    const sig = `${dayOf(at)}|${desc}|${v}`;
+    seen[sig] = (seen[sig] || 0) + 1; // 同一天同一家同金額買兩次，要算兩筆
+    lines.push({ id: `b${hash(sig)}${hash(v + desc + dayOf(at))}-${seen[sig]}`, at, desc, amount: v });
+  });
+  return { lines, bad, paid };
+}
+
+const EARLY = 1, LATE = 7; // 帳單日期可能比付款晚一週，也可能因時差早一天
+function reconcile(lines, rows, opt = {}) {
+  const known = new Map(rows.map((r) => [r.id, r]));
+  const skipped = lines.filter((l) => known.has(l.id) && known.get(l.id).status === 'dropped');
+  const L = lines.filter((l) => !skipped.includes(l));
+  const R = rows.filter((r) => r.status !== 'dropped' && (r.type === 'spend' || r.type === 'refund') && (!opt.card || r.card === opt.card)).map((r) => ({ r, day: Math.floor((r.at + 8 * 36e5) / DAY), v: r.type === 'refund' ? -r.amount : r.amount }));
+  const base = (l) => Math.floor((l.at + 8 * 36e5) / DAY);
+  const late = (l, x) => base(l) - x.day;
+  const inWindow = (l, x) => { const d = late(l, x); return d >= -EARLY && d <= LATE; };
+  const blank = (l, x) => !shop(l.desc) || !shop(x.r.merchant);
+  const fee = (l, x) => Math.abs(late(l, x)) + (l.id === x.r.id ? -20 : sameShop(l.desc, x.r.merchant) ? 0 : blank(l, x) ? 3 : 6);
+  // 店名完全不同時日期要更接近，不然兩筆剛好都是 100 元就會被配在一起，真正漏記的反而看不到
+  const same = (l, x) => x.r.cur === 'TWD' && Math.abs(x.v - l.amount) < 0.5 && inWindow(l, x) && (l.id === x.r.id || sameShop(l.desc, x.r.merchant) || blank(l, x) || Math.abs(late(l, x)) <= 3);
+  const options = L.map((l) => R.map((x, j) => (same(l, x) ? j : -1)).filter((j) => j >= 0).sort((a, b) => fee(l, R[a]) - fee(l, R[b]) || a - b));
+  const byRow = new Map(), byLine = new Map();
+  const pairs = options.flatMap((o, i) => o.map((j) => [i, j, fee(L[i], R[j])])).sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]);
+  for (const [i, j] of pairs) if (!byLine.has(i) && !byRow.has(j)) { byLine.set(i, j); byRow.set(j, i); }
+  // 先挑最像的可能讓後面的沒得配，所以再試著讓已配好的換一個，能多配到就換
+  const move = (i, tried) => { for (const j of options[i]) { if (tried.has(j)) continue; tried.add(j); if (!byRow.has(j) || move(byRow.get(j), tried)) { byLine.set(i, j); byRow.set(j, i); return true; } } return false; };
+  L.forEach((_, i) => { if (!byLine.has(i)) move(i, new Set()); });
+
+  // 剩下的裡面，同一家店、日期接近、金額不同的，多半是同一筆記錯
+  const diff = [], D = [];
+  L.forEach((l, i) => { if (!byLine.has(i)) R.forEach((x, j) => { if (byRow.has(j) || !sameShop(l.desc, x.r.merchant) || !inWindow(l, x) || Math.sign(l.amount) !== Math.sign(x.v)) return; const ratio = l.amount / x.v; if (x.r.cur !== 'TWD' || (ratio > 0.5 && ratio < 2) || !x.v) D.push([i, j, Math.abs(late(l, x)) + Math.abs(Math.log(ratio || 1)) * 5]); }); });
+  for (const [i, j] of D.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1])) if (!byLine.has(i) && !byRow.has(j)) { byLine.set(i, j); byRow.set(j, i); diff.push({ line: L[i], row: R[j].r }); }
+
+  const days = L.map(base), from = Math.min(...days), to = Math.max(...days);
+  const matched = L.map((l, i) => ({ l, j: byLine.get(i) })).filter((x) => x.j !== undefined && !diff.some((d) => d.line === x.l)).map((x) => ({ line: x.l, row: R[x.j].r, odd: !sameShop(x.l.desc, R[x.j].r.merchant) && !blank(x.l, R[x.j]) }));
+  // 只看帳單涵蓋的日子；最後幾天的消費可能還沒入帳，另外標出來
+  const mineOnly = R.filter((x, j) => !byRow.has(j) && L.length && x.day >= from && x.day <= to).map((x) => ({ row: x.r, soon: to - x.day <= 4 })).sort((a, b) => a.row.at - b.row.at);
+  return { matched, billOnly: L.filter((_, i) => !byLine.has(i)), mineOnly, diff, skipped };
+}
+
+// 兩台裝置的合併。每個欄位記住最後修改的時間，合併時各取較新的，
+// 所以手機改分類、電腦改備註，兩邊都會留下。不管合併幾次、先後順序如何，結果都一樣。
+
+
+
+
+
+
+const MAPS = ['learned', 'budgets', 'rules', 'ignore'];
+const META = new Set(['b', 'f']); // b 是建立時間，f 是各欄位的修改時間
+const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+const canon = (v) => (v === undefined ? '' : v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(canon).join()}]` : `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canon(v[k])).join()}}`) : JSON.stringify(v));
+
+const fresh = () => ({ ...empty(), clk: {}, wiped: 0, hi: 0 });
+const clockOf = (r, k) => own(r.f, k) || r.b || 0;
+
+// 每次操作後蓋時間章。時鐘只會往前：某台裝置時間慢了，它之後的修改仍然算比較新
+function stamp(before, after, now) {
+  if (before === after) return before;
+  const ts = Math.max(now, (before.hi || 0) + 1), old = new Map(before.rows.map((r) => [r.id, r]));
+  const rows = before.rows === after.rows ? before.rows : after.rows.map((r) => {
+    const p = old.get(r.id);
+    if (!p) return { ...r, b: ts, f: {} };
+    if (p === r) return r;
+    const f = { ...p.f };
+    for (const k of new Set([...Object.keys(p), ...Object.keys(r)])) if (!META.has(k) && canon(p[k]) !== canon(r[k])) f[k] = ts;
+    return { ...r, b: p.b || 0, f };
+  });
+  const clk = { ...before.clk };
+  for (const m of MAPS) if (before[m] !== after[m]) for (const k of new Set([...Object.keys(before[m] || {}), ...Object.keys(after[m] || {})])) if (canon(own(before[m], k)) !== canon(own(after[m], k))) clk[`${m}:${k}`] = ts;
+  return { ...after, rows, clk, wiped: before.wiped || 0, hi: ts };
+}
+// 清除全部也要讓其他裝置知道，所以留下一個時間點：在那之前的都不算數
+const wipe = (state, now) => { const ts = Math.max(now, (state.hi || 0) + 1); return { ...fresh(), wiped: ts, hi: ts }; };
+
+const newer = (x, cx, y, cy) => (cx !== cy ? cx > cy : canon(x) >= canon(y));
+function mergeRow(a, b) {
+  if (a === b) return a;
+  if ((a.b || 0) !== (b.b || 0)) return (a.b || 0) > (b.b || 0) ? a : b;
+  const out = {}, f = {};
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (META.has(k)) continue;
+    const ca = clockOf(a, k), cb = clockOf(b, k), v = newer(a[k], ca, b[k], cb) ? a[k] : b[k], c = Math.max(ca, cb);
+    if (v !== undefined) out[k] = v;
+    if (c > (a.b || 0)) f[k] = c;
+  }
+  const row = { ...out, b: a.b || 0, f };
+  const same = canon(row);
+  return same === canon(a) ? a : same === canon(b) ? b : row;
+}
+function merge(a, b) {
+  const wiped = Math.max(a.wiped || 0, b.wiped || 0), by = new Map();
+  for (const r of [...a.rows, ...b.rows]) { const p = by.get(r.id); by.set(r.id, p ? mergeRow(p, r) : r); }
+  const rows = [...by.values()].filter((r) => (r.b || 0) > wiped || !wiped).sort((x, y) => y.at - x.at || (x.id < y.id ? -1 : 1));
+  const clk = {}, maps = {};
+  for (const m of MAPS) maps[m] = {};
+  const keys = new Set([a, b].flatMap((s) => [...Object.keys(s.clk || {}), ...MAPS.flatMap((m) => Object.keys(s[m] || {}).map((k) => `${m}:${k}`))]));
+  for (const key of [...keys].sort()) {
+    const i = key.indexOf(':'), m = key.slice(0, i), k = key.slice(i + 1);
+    if (!MAPS.includes(m) || k === '__proto__') continue;
+    const ca = own(a.clk, key) || 0, cb = own(b.clk, key) || 0, va = own(a[m], k), vb = own(b[m], k), c = Math.max(ca, cb);
+    if (wiped && c <= wiped) continue;
+    const v = newer(va, ca, vb, cb) ? va : vb;
+    if (v !== undefined) maps[m][k] = v;
+    if (c) clk[key] = c;
+  }
+  // 略過紀錄只是這台裝置的說明，不同步
+  return { v: 1, rows, ...maps, skipped: a.skipped && a.skipped.length ? a.skipped : b.skipped || [], clk, wiped, hi: Math.max(a.hi || 0, b.hi || 0, wiped) };
+}
+
+// 從本機、雲端或檔案讀進來的都當成不可信的輸入：型別不對就丟掉，長數字一樣要遮
+const STATUS = ['pending', 'done', 'dropped'], TYPE = ['spend', 'refund', 'transfer', 'income'];
+const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+function cleanRow(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w.-]{1,60}$/.test(r.id) || !STATUS.includes(r.status) || !TYPE.includes(r.type) || !(num(r.at) > 0)) return null;
+  const text = (v, n) => (typeof v === 'string' ? mask(v).slice(0, n) : '');
+  // 系統自己寫的說明不能再正規化一次，不然全形逗號會變半形，和雲端那份永遠對不起來
+  const said = (v, n) => (typeof v === 'string' ? v.replace(/\d{9,}/g, '****').slice(0, n) : '');
+  const out = { id: r.id, hash: typeof r.hash === 'string' ? r.hash.slice(0, 200) : r.id, at: r.at, status: r.status, type: r.type, amount: num(r.amount), cur: /^[A-Z]{3}$/.test(r.cur) ? r.cur : 'TWD', merchant: text(r.merchant, 30), cat: CATS.includes(r.cat) ? r.cat : clean(r.cat).slice(0, 10), how: text(r.how, 10), why: said(r.why, 60), card: text(r.card, 30), apps: Array.isArray(r.apps) ? r.apps.slice(0, 4).map((x) => clean(x).slice(0, 20)) : [], claim: r.claim === true, note: typeof r.note === 'string' ? clean(r.note).slice(0, 80) : '', raw: text(r.raw, 300), flag: said(r.flag, 80) };
+  if (r.noTime === true || r.noTime === false) out.noTime = r.noTime;
+  if (r.split !== undefined) out.split = tidySplit(r.split);
+  if (invOf(r.inv)) out.inv = invOf(r.inv);
+  const items = tidyItems(r.items); if (items) out.items = items;
+  if (r.voided === true) out.voided = true;
+  const f = {};
+  if (r.f && typeof r.f === 'object') for (const [k, v] of Object.entries(r.f)) if (/^\w{1,12}$/.test(k) && k !== '__proto__' && num(v) > 0) f[k] = v;
+  return { ...out, b: num(r.b), f };
+}
+function normalize(raw) {
+  const s = fresh();
+  if (!raw || typeof raw !== 'object') return s;
+  s.rows = (Array.isArray(raw.rows) ? raw.rows : []).map(cleanRow).filter(Boolean);
+  const each = (m, f) => { if (raw[m] && typeof raw[m] === 'object' && !Array.isArray(raw[m])) for (const [k, v] of Object.entries(raw[m])) { const x = k !== '__proto__' && k.length <= 60 ? f(v, k) : undefined; if (x !== undefined) s[m][k] = x; } };
+  each('learned', (v) => { const c = counts(v); return Object.keys(c).length ? c : undefined; });
+  each('budgets', (v, k) => (CATS.includes(k) && v > 0 && v <= 1e7 ? Math.round(v) : undefined));
+  each('rules', (v, k) => (CATS.includes(v) && ruleKey(k) === k ? v : undefined));
+  each('ignore', (v) => (v === true ? true : undefined));
+  each('clk', (v, k) => (MAPS.includes(k.split(':')[0]) && num(v) > 0 ? v : undefined));
+  s.wiped = num(raw.wiped);
+  if (Array.isArray(raw.skipped)) s.skipped = raw.skipped.filter((x) => x && num(x.at) > 0).slice(0, 30).map((x) => ({ at: x.at, app: clean(x.app).slice(0, 20), why: String(x.why).slice(0, 40) }));
+  let hi = Math.max(num(raw.hi), s.wiped);
+  for (const r of s.rows) { hi = Math.max(hi, r.b); for (const k in r.f) hi = Math.max(hi, r.f[k]); }
+  for (const k in s.clk) hi = Math.max(hi, s.clk[k]);
+  s.hi = hi;
+  return s;
+}
+
+// 雲端依月份分文件。單一文件上限是 256KB，太大就再切
+const LIMIT = 80000; // 字數。中文一字最多三個位元組，全是中文也只有 240KB
+function toDocs(state) {
+  const by = new Map(), docs = new Map();
+  for (const r of [...state.rows].sort((x, y) => (x.id < y.id ? -1 : 1))) { const m = monthOf(r.at); if (!by.has(m)) by.set(m, []); by.get(m).push(r); }
+  for (const [m, rows] of by) {
+    let part = 1, size = 0, list = [];
+    const flush = () => { docs.set(`m-${m}${part > 1 ? `-${part}` : ''}`, { v: 2, rows: list }); part++; size = 0; list = []; };
+    for (const r of rows) { const n = canon(r).length; if (size + n > LIMIT) flush(); size += n; list.push(r); }
+    flush();
+  }
+  docs.set('meta', { v: 2, wiped: state.wiped || 0, clk: state.clk, ...Object.fromEntries(MAPS.map((m) => [m, state[m] || {}])) });
+  return docs;
+}
+function fromDocs(docs) {
+  let s = fresh();
+  for (const [id, d] of docs) s = merge(s, normalize(id === 'meta' ? { ...d, rows: [] } : { rows: d && d.rows }));
+  return s;
+}
+
+
+var beep;
+{
+// iPhone App 的每一頁要顯示什麼，都在這裡算好，Swift 只負責畫。
+// 這樣文字、金額和規則不用寫兩次，也不用開模擬器就能測。
+
+
+
+
+
+
+
+
+
+
+
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
+const n0 = (n) => Number(n).toLocaleString('en-US');
+const cash = (r, v = r.amount) => (r.cur === 'TWD' ? '$' : r.cur + ' ') + n0(v);
+const md = (t) => { const p = tw(t); return `${p.m}/${p.d}`; };
+const spendish = (r) => r.type === 'spend' || r.type === 'refund';
+const plus = (r) => (r.type === 'refund' || r.type === 'income' ? '+' : '');
+const whenOf = (r, now) => (dayOf(now) === dayOf(r.at) ? '今天' : md(r.at)) + (r.noTime ? '' : ' ' + stampOf(r.at).slice(11));
+const noon = (key) => { const [y, m, d] = key.split('-').map(Number); return dateAt(y, m, d, 12); };
+const shopName = (r) => r.merchant || '沒寫店名';
+const live = (s) => s.rows.filter((r) => r.status !== 'dropped');
+const waiting = (s) => s.rows.filter((r) => r.status === 'pending').sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+
+function line(r) {
+  const wait = r.status === 'pending', sh = r.split && r.type === 'spend' ? shares(r) : null;
+  return { id: r.id, cash: plus(r) + (r.amount ? cash(r) : '？'), shop: shopName(r), wait, sub: [r.noTime ? '' : stampOf(r.at).slice(11), r.type === 'spend' ? '' : TYPE_NAME[r.type], wait ? '' : r.cat, r.claim ? '要報帳' : '', sh ? `我出 ${n0(sh.mine)}` : '', r.note].filter(Boolean).join('，') };
+}
+function card(s, r, now) {
+  const same = r.flag && maybeSame(s.rows, r)[0];
+  return { id: r.id, cash: plus(r) + (r.amount ? cash(r) : '沒讀到'), hasAmount: r.amount > 0, shop: shopName(r), when: `${whenOf(r, now)}，${r.apps.join('和')}`, flag: r.flag ? r.flag + (same ? `：${whenOf(same, now)}「${shopName(same)}」${cash(same)}` : '') : '', cat: r.cat || '', why: r.cat ? reason(r, s.rows) : '', note: r.note || '', spend: spendish(r), kind: TYPE_NAME[r.type] };
+}
+// 依店家整理。有疑問的、退款、沒店名的還是要一筆一筆看
+function groups(P) {
+  const g = new Map();
+  for (const r of P) {
+    if (r.type !== 'spend' || !(r.amount > 0) || r.flag || !shop(r.merchant)) continue;
+    const k = brand(r.merchant), o = g.get(k) || { id: k, name: r.merchant, ids: [], sum: 0, cat: '', known: false };
+    o.ids.push(r.id); if (r.cur === 'TWD') o.sum += r.amount; if (r.cat && !o.cat) { o.cat = r.cat; o.known = r.how !== 'guess'; } g.set(k, o);
+  }
+  return [...g.values()].map((o) => ({ ...o, cash: '$' + n0(Math.round(o.sum)) })).sort((a, b) => (a.cat ? 1 : 0) - (b.cat ? 1 : 0) || b.ids.length - a.ids.length || (a.id < b.id ? -1 : 1));
+}
+
+const SCREENS = {
+  home(s, q, now) {
+    const today = dayOf(now), rows = live(s);
+    let sel = q.day || today;
+    if (q.step) {
+      if (q.monthly) { const x = monthSpan(addMonths(sel.slice(0, 7), q.step)); sel = dayOf(dateAt(x.y, x.m, Math.min(tw(noon(sel)).d, x.days), 12)); } else sel = dayOf(noon(sel) + q.step * 7 * DAY);
+      if (sel > today) sel = today;
+    }
+    const p = tw(noon(sel)), cur = sel.slice(0, 7), s0 = monthSpan(cur), lead = tw(s0.from).dow;
+    const m = monthReport(rows, cur, now), B = budgetsOf(rows, cur, s.budgets, now), limit = B.reduce((a, b) => a + b.limit, 0), left = Math.round(B.reduce((a, b) => a + b.left, 0));
+    const by = {}; for (const r of rows) { const k = dayOf(r.at), o = by[k] || (by[k] = { done: 0, wait: 0 }); o[r.status === 'done' ? 'done' : 'wait']++; }
+    const keys = q.monthly ? Array.from({ length: Math.ceil((lead + s0.days) / 7) * 7 }, (_, i) => dayOf(s0.from + (i - lead) * DAY + DAY / 2)) : Array.from({ length: 7 }, (_, i) => dayOf(noon(sel) + (i - p.dow) * DAY));
+    const list = rows.filter((r) => dayOf(r.at) === sel).sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.at - a.at);
+    const spent = Math.round(list.filter((r) => r.status === 'done' && r.cur === 'TWD' && !r.claim && spendish(r)).reduce((a, r) => a + cost(r), 0));
+    const C = m.cats.filter((c) => c.now > 0), sum = C.reduce((a, c) => a + c.now, 0) || 1, P = waiting(s), G = groups(P), sure = G.filter((g) => g.cat && g.known);
+    return {
+      day: sel === today ? '' : sel, ym: cur, title: `${p.y === tw(now).y ? '' : `${p.y} 年 `}${p.m} 月`, isToday: sel === today, canNext: q.monthly ? cur < today.slice(0, 7) : keys[6] < today,
+      spentTitle: `${p.m} 月花了`, spent: n0(Math.round(m.total)), mix: C.slice(0, 6).map((c) => c.now / sum), mixText: C.length ? C.slice(0, 2).map((c) => c.name).join('、') + '最多' : '還沒有紀錄',
+      budget: limit ? n0(left) : '還沒設', budgetText: limit ? `一共 ${n0(limit)}` : '按這裡設定', jar: limit ? Math.max(0, Math.min(1, left / limit)) : 0, over: left < 0,
+      days: keys.map((k) => ({ id: k, n: Number(k.slice(8)), out: k.slice(0, 7) !== cur, now: k === today, on: k === sel, later: k > today, done: !!(by[k] || {}).done, wait: !!(by[k] || {}).wait, label: `${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${by[k] && by[k].done ? `，${by[k].done} 筆` : ''}${by[k] && by[k].wait ? `，${by[k].wait} 筆待記錄` : ''}` })),
+      dayTitle: sel === today ? '今天' : `${p.m} 月 ${p.d} 日`, daySum: spent ? `共 $${n0(spent)}` : '', lines: list.map(line), any: rows.length > 0, used: s.rows.length > 0,
+      waiting: P.length, cards: P.slice(0, 60).map((r) => card(s, r, now)), groups: G.slice(0, 60), sure: sure.length > 1 ? sure.reduce((a, g) => a + g.ids.length, 0) : 0,
+    };
+  },
+  row(s, q, now) {
+    const r = s.rows.find((x) => x.id === q.id); if (!r) return { error: '找不到這一筆' };
+    return {
+      id: r.id, wait: r.status === 'pending', head: `${whenOf(r, now)}，${r.apps.join('和')}${/^\d{4}$/.test(r.card) ? `，卡片 ${r.card}` : ''}${r.apps.length > 1 ? '。通知已合併' : ''}`, flag: r.flag || '', merchant: r.merchant || '', cat: r.cat || '', amount: r.amount || 0, cur: r.cur, type: r.type, at: r.at, noTime: r.noTime === true, claim: r.claim === true, note: r.note || '', raw: r.raw || '',
+      people: r.split ? r.split.people : [], items: (r.items || []).map(([name, v]) => ({ name, cash: n0(v) })), same: r.status === 'pending' ? maybeSame(s.rows, r).map((x) => ({ id: x.id, text: `${whenOf(x, now)} 已經有「${shopName(x)}」${cash(x)}，來自${x.apps.join('和')}。` })) : [],
+    };
+  },
+  add(s, q, now) {
+    const x = suggest(q.name || '', s.learned, s.rules);
+    return { cat: x.cat, why: (q.name || '').trim() ? x.why : '', usual: usual(s.rows, now) };
+  },
+  share(s, q) { const n = q.people || 0, x = shares({ type: 'spend', cur: q.cur || 'TWD', amount: q.amount || 0, split: n ? { people: Array.from({ length: n }, () => ({ name: '', paid: false })) } : null }); return { text: n ? `每人 ${n0(x.each)}，我出 ${n0(x.mine)}` : '' }; },
+  spend(s, q, now) {
+    let ym = q.ym || monthOf(now); if (q.step) ym = addMonths(ym, q.step); if (ym > monthOf(now)) ym = monthOf(now);
+    const rows = s.rows, m = monthReport(rows, ym, now), sp = monthSpan(ym), sum = summary(rows, sp.y, sp.m - 1), F = recurring(rows, now, s.ignore);
+    const fx = new Set(F.list.filter((x) => x.sure).flatMap((x) => x.ids)), inMonth = rows.filter((r) => fx.has(r.id) && r.status === 'done' && !r.claim && r.cur === 'TWD' && r.at >= sp.from && r.at < sp.to), fixedSum = Math.round(inMonth.reduce((a, r) => a + cost(r), 0));
+    const D = daily(rows.filter((r) => !fx.has(r.id)), ym), peak = D.reduce((a, d, i) => (d.sum > D[a].sum ? i : a), 0), scale = Math.max(1, ...m.cats.flatMap((c) => [c.now, c.before || 0])), P = priceMoves(rows, now), b = P.basket, W = waiting(s).length;
+    const say = (d) => `${sp.m}/${d.day}　${d.count ? `$${n0(d.sum)}，${d.count} 筆` : '沒有花錢'}`;
+    return {
+      ym, title: `${sp.y} 年 ${sp.m} 月`, canNext: ym < monthOf(now), empty: !m.count && !sum.claim && !Object.keys(sum.foreign).length, emptyText: W ? `有 ${W} 筆在待記錄，記錄後就會算進來。` : '記下第一筆之後，這裡會告訴你錢花在哪。',
+      total: n0(m.total), sub: `${m.partial ? `到 ${sp.m}/${m.day}，` : ''}自己花的${m.before !== null ? `，${m.vs} ${n0(m.before)}` : ''}`, says: m.says, why: m.why,
+      extra: [sum.claim ? `另外代墊 $${n0(sum.claim)}，等報帳。` : '', Object.keys(sum.foreign).length ? `外幣沒有換算，另外列：${Object.entries(sum.foreign).map(([c, v]) => `${c} ${n0(v)}`).join('、')}` : ''].filter(Boolean),
+      compare: m.cats.some((c) => c.before !== null), cats: m.cats.map((c) => ({ name: c.name, cash: n0(c.now), now: Math.max(0, c.now / scale), before: Math.max(0, (c.before || 0) / scale), diff: c.before === null ? '' : Math.abs(c.now - c.before) < 1 ? '一樣' : (c.now > c.before ? '多 ' : '少 ') + n0(Math.round(Math.abs(c.now - c.before))) })),
+      days: D.map((d) => ({ day: d.day, sum: Math.max(0, d.sum), text: say(d) })), peak: D[peak].sum > 0 ? `最多的一天是 ${say(D[peak])}` : '', fixed: fixedSum ? `房租、訂閱這類固定扣款共 $${n0(fixedSum)}，沒有畫進來。` : '',
+      budgets: budgetsOf(rows, ym, s.budgets, now).map((x) => ({ name: x.name, part: Math.min(1, Math.max(0, x.used / x.limit)), over: x.left < 0, left: x.left < 0 ? `超過 ${n0(-x.left)}` : `還剩 ${n0(x.left)}`, sub: `${n0(x.used)}，預算 ${n0(x.limit)}${x.days && x.left > 0 ? `，這個月還有 ${x.days} 天` : ''}` })),
+      shops: topShops(rows, ym).map((t) => ({ name: t.name, count: `${t.count} 次`, cash: '$' + n0(t.sum) })), goods: topItems(rows, ym).map((t) => ({ name: t.name, count: `${t.count} 次`, cash: '$' + n0(t.sum) })),
+      basket: b ? `你常買的 ${b.count} 樣東西，${Math.abs(b.pct) < 0.5 ? '這兩個月沒什麼變' : `這兩個月${b.pct > 0 ? '貴了' : '便宜了'} ${Math.abs(b.pct)}%`}。` : '', moves: P.moves.slice(0, 4).map((x) => ({ name: x.name, cash: `${n0(x.from)} → ${n0(x.to)}`, sub: `${x.shop}，${md(x.at)} 起${x.to > x.from ? '變貴' : '變便宜'}` })),
+    };
+  },
+  budgets(s) { return { list: CATS.map((name) => ({ name, value: (s.budgets || {})[name] || 0 })) }; },
+  list(s, q, now) {
+    let ym = q.ym || monthOf(now); if (q.step) ym = addMonths(ym, q.step); if (ym > monthOf(now)) ym = monthOf(now);
+    const R = found(s, { ...q, ym }), O = owed(s.rows), sp = monthSpan(ym), T = O.filter((o) => o.cur === 'TWD'), out = [], search = !!(q.q || '').trim();
+    for (const r of R) { const p = tw(r.at), k = `${search ? `${p.y} 年 ` : ''}${p.m} 月 ${p.d} 日`; if (!out.length || out[out.length - 1].title !== k) out.push({ title: k, lines: [] }); out[out.length - 1].lines.push(line(r)); }
+    return {
+      ym, title: `${sp.y} 年 ${sp.m} 月`, canNext: ym < monthOf(now), found: search ? `找到 ${R.length} 筆，共 $${n0(Math.round(R.filter((r) => r.status === 'done' && r.cur === 'TWD' && spendish(r)).reduce((a, r) => a + cost(r), 0)))}` : '', days: out,
+      owed: O.length ? `別人還欠你 ${T.length ? '$' + n0(T.reduce((a, o) => a + o.total, 0)) : '一些外幣'}` : '', people: O.map((o) => ({ name: o.name || '沒寫名字', cash: cash(o, o.total), items: o.items.map((i) => ({ id: i.id, i: i.i, text: `${md(i.at)} ${i.merchant || '沒寫店名'}，${cash(o, i.each)}` })) })),
+    };
+  },
+  fixed(s, q, now) {
+    const F = recurring(s.rows, now, s.ignore);
+    return {
+      empty: !F.list.length, year: n0(F.year), month: `平均一個月 ${n0(F.month)}`, stopped: F.stopped.length ? `好一陣子沒扣，可能停了：${F.stopped.map((x) => x.name).join('、')}` : '',
+      rises: F.list.filter((x) => x.rise).map((x) => ({ name: `${x.name} 漲價了`, sub: `${md(x.rise.at)} 起從 ${n0(x.rise.from)} 變成 ${n0(x.rise.to)}，一年多付 ${n0(Math.round(((x.rise.to - x.rise.from) * 12) / x.months))}。` })),
+      list: F.list.map((x, i) => ({ id: `${i}${x.name}`, name: x.name, cash: cash(x), late: x.late, sub: `${x.late ? `${md(x.next)} 該扣了，還沒看到` : `下次大約 ${md(x.next)}`}${x.months === 2 ? '，兩個月一次' : ''}${x.sure ? '' : '，只看過兩次'}`, more: x.sure ? `看過 ${x.count} 次，${x.varies ? '金額不固定，照最近一次算，' : ''}一年約 ${cash(x, x.year)}。` : '再出現一次才會算進總額。' })),
+    };
+  },
+  rules(s, q) {
+    const v = (q.probe || '').trim(), x = v ? suggest(v, s.learned, s.rules) : null;
+    return {
+      probe: !x ? '' : x.cat ? `會先選「${x.cat}」。${x.why}。` : `會留給你選。${x.why}。`, rules: Object.entries(s.rules || {}).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([word, cat]) => ({ word, cat })),
+      habits: Object.entries(s.learned || {}).map(([k, c]) => [k, Object.entries(c).sort((a, b) => b[1] - a[1])[0]]).sort((a, b) => b[1][1] - a[1][1] || (a[0] < b[0] ? -1 : 1)).map(([key, [cat, n]]) => ({ key, cat, times: `歸過 ${n} 次` })),
+    };
+  },
+  phone(s) { return { skipped: (s.skipped || []).slice(0, 8).map((x, i) => ({ id: i, when: md(x.at), app: x.app, why: x.why })) }; },
+  tryout(s, q, now) {
+    const v = (q.text || '').trim(), p = v ? parse({ body: v, at: now }) : null;
+    return { text: !p ? '' : !p.ok ? `不會記：${p.why}` : `${TYPE_NAME[p.type]} ${p.cur} ${n0(p.amount)}，店家${p.merchant ? `「${p.merchant}」，分類會先選「${suggest(p.merchant, s.learned, s.rules).cat || '留給你選'}」` : '沒讀到'}${p.sure ? '' : '。金額不太確定，會請你再看一眼'}` };
+  },
+  bill(s, q, now) {
+    const T = (q.text || '').trim() ? table(q.text) : []; if (!T.length) return { ready: false, cols: [], width: 0, result: null, info: [], map: null, cards: [] };
+    const g = q.map || guess(T, now), L = linesOf(T, g, now), cards = [...new Set(s.rows.map((r) => r.card).filter((c) => /^\d{4}$/.test(c)))];
+    const M = L.lines.length ? reconcile(L.lines, s.rows, { card: q.card || '' }) : null, due = (l) => ({ id: l.id, text: `${md(l.at)} ${l.desc || '沒寫說明'}`, cash: `${l.amount < 0 ? '退 ' : ''}$${n0(Math.abs(l.amount))}` });
+    return {
+      ready: true, map: g, cards, width: g.width, cols: Array.from({ length: g.width }, (_, i) => `第 ${i + 1} 欄　${(g.head >= 0 && T[g.head][i]) || (T[g.head + 1] || [])[i] || ''}`.slice(0, 24)), read: L.lines.length ? `讀到 ${L.lines.length} 筆。欄位不對可以自己改` : '沒有讀到消費。幫我指一下欄位',
+      info: [L.paid.length ? `${L.paid.length} 筆是繳款或存入，不用對。` : '', L.bad.length ? `第 ${L.bad.slice(0, 6).join('、')} 行${L.bad.length > 6 ? '等' : ''}讀不懂，先跳過。` : ''].filter(Boolean),
+      result: M && { ok: !M.billOnly.length && !M.diff.length && !M.mineOnly.length, billOnly: M.billOnly.map(due), add: M.billOnly.map(({ id, at, desc, amount }) => ({ id, at, desc, amount })), diff: M.diff.map((d) => ({ id: d.row.id, amount: Math.abs(d.line.amount), text: `${md(d.row.at)} ${d.row.merchant}`, sub: `我記 ${cash(d.row)}，帳單 $${n0(Math.abs(d.line.amount))}` })), mineOnly: M.mineOnly.map((x) => ({ id: x.row.id, text: `${md(x.row.at)} ${shopName(x.row)}${x.soon ? '，可能還沒入帳' : ''}`, cash: cash(x.row) })), matched: `${M.matched.length} 筆對得上${M.skipped.length ? `，${M.skipped.length} 筆你說過不用記` : ''}` },
+    };
+  },
+  data(s) { return { count: live(s).length }; },
+};
+function found(s, q) {
+  const words = (q.q || '').normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
+  // 搜尋不分月份，店名、品項、備註都找
+  if (words.length) return live(s).filter((r) => words.every((w) => `${r.merchant} ${r.cat} ${r.note} ${r.amount} ${(r.items || []).map((x) => x[0]).join(' ')}`.toLowerCase().includes(w))).sort((a, b) => b.at - a.at).slice(0, 300);
+  const sp = monthSpan(q.ym), K = { claim: (r) => r.claim, split: (r) => r.type === 'spend' && r.split && r.split.people.some((p) => !p.paid) };
+  return live(s).filter((r) => r.at >= sp.from && r.at < sp.to && (!q.kind || K[q.kind](r)) && (!q.cat || (r.cat || '沒有分類') === q.cat)).sort((a, b) => b.at - a.at);
+}
+const FILES = {
+  csv: (s, q, now) => ({ name: `嗶一筆-${q.ym || monthOf(now)}.csv`, text: csv(found(s, { ...q, ym: q.ym || monthOf(now) }).filter((r) => r.status === 'done')) }),
+  tsv: (s, q, now) => ({ name: '', text: tsv(found(s, { ...q, ym: q.ym || monthOf(now) }).filter((r) => r.status === 'done')) }),
+  rules: (s) => ({ name: '嗶一筆-規則.json', text: exportLearned(s) }),
+  backup: (s, q, now) => ({ name: `嗶一筆-備份-${dayOf(now)}.json`, text: JSON.stringify({ app: 'beep-backup', v: 2, state: { ...s, skipped: [], info: undefined } }) }),
+};
+
+// 帶進來之後說清楚：幾筆新的、幾筆配到、幾筆沒記和原因
+function brought(r) {
+  if (r.kind === 'invoice') {
+    if (!r.read) return r.bad ? '讀不懂這個發票檔，格式可能又改過了' : '裡面沒有發票';
+    return [r.added && `${r.added} 張新的`, r.paired && `${r.paired} 張配到已經記過的`, r.known && !r.added && !r.paired && '這些都帶過了', r.voided && `${r.voided} 張後來作廢，等你看`, r.bad && `${r.bad} 行讀不懂`, r.full && `待記錄滿了，還有 ${r.full} 張沒進來`].filter(Boolean).join('。');
+  }
+  if (r.kind === 'inbox') return !r.read ? '收件匣是空的' : [r.added && `${r.added} 筆新的`, r.merged && `${r.merged} 則是同一筆，併好了`, !r.added && !r.merged && '沒有新的付款', r.skipped && `${r.skipped} 則不用記`].filter(Boolean).join('。');
+  const c = (k) => r.log.filter((x) => x.result === k).length, bad = r.log.filter((x) => x.result === 'skipped' || x.result === 'full');
+  return [c('added') && `讀到 ${c('added')} 筆`, c('merged') && `${c('merged')} 則是同一筆，併好了`, c('repeat') && `${c('repeat')} 則之前貼過`, bad.length && `${bad.length} 則沒記：${[...new Set(bad.map((x) => x.why))].join('、')}`].filter(Boolean).join('。') || '沒有讀到付款';
+}
+
+// 手機上的一本帳。每個動作都回傳要說的話，和怎麼復原
+function openBook(text) {
+  let s = fresh(), ok = true;
+  if (text) try { s = normalize(JSON.parse(text)); } catch (e) { ok = false; }
+  const habit = (r, name, cat, L = s.learned) => ({ name, cat, before: own(L, shop(name)) ? L[shop(name)] : null });
+  const row = (id) => s.rows.find((r) => r.id === id);
+  const run = (op, a, now) => { const r = apply(s, op, a, now); if (!r.error) s = stamp(s, r.state, now); return r; };
+  const back = (r, h) => ({ op: 'undo', a: h ? { row: r, habit: h } : { row: r } });
+  const ACTS = {
+    confirm(a, now) {
+      const r = row(a.id); if (!r) return { error: '找不到這一筆，可能已經處理過了' };
+      const p = { ...a.patch }; if (!('cat' in p)) p.cat = r.cat;
+      const type = p.type || r.type, u = back(r, habit(r, 'merchant' in p ? p.merchant : r.merchant, p.cat));
+      if ((type === 'spend' || type === 'refund') && !p.cat) return { error: '先選分類，下次去這家就會自己填', need: 'cat' };
+      if (!(('amount' in p ? p.amount : r.amount) > 0)) return { error: '先填金額', need: 'amount' };
+      const x = run('confirm', { id: a.id, patch: p }, now); if (x.error) return x;
+      return { say: r.status === 'pending' ? `記好了${spendish(row(a.id)) ? `，${p.cat}` : ''}` : '改好了', undo: [u] };
+    },
+    drop(a, now) { const r = row(a.id); if (!r) return { error: '找不到這一筆' }; run('drop', a, now); return { say: r.status === 'pending' ? '略過了' : '刪掉了', undo: [back(r)] }; },
+    add(a, now) {
+      const name = (a.merchant || '').trim(), cat = a.cat || suggest(name, s.learned, s.rules).cat;
+      if (!(a.amount > 0)) return { error: '先填金額' }; if (!cat) return { error: '選一個分類，下次去這家就會自己填' };
+      const L = s.learned, r = run('add', { patch: { amount: a.amount, merchant: name, note: a.note || '', ...(a.day && a.day !== dayOf(now) ? { at: noon(a.day), noTime: true } : {}) } }, now); if (r.error) return r;
+      const was = row(r.id), h = habit(was, name, cat, L), x = run('confirm', { id: r.id, patch: { cat } }, now); if (x.error) return x;
+      return { say: `嗶！${name || '這筆'} $${n0(a.amount)}，${cat}`, undo: [{ op: 'drop', a: { id: r.id } }, back(was, h)] };
+    },
+    group(a, now) {
+      const u = []; let n = 0;
+      for (const g of a.list) { let L = s.learned; for (const id of g.ids) { const r = row(id); if (!r) continue; u.push(back(r, habit(r, r.merchant, g.cat, L))); L = learn(L, r.merchant, g.cat); } const x = run('batch', g, now); if (x.error) return x; n += x.n; }
+      return { say: `${n} 筆記好了`, undo: u };
+    },
+    join(a, now) { const x = row(a.id), y = row(a.into), r = run('join', a, now); return r.error ? r : { say: '併成一筆了', undo: [back(y), back(x)] }; },
+    paid(a, now) { const r = run('paid', { ...a, on: true }, now); return r.error ? r : { say: '記下來了', undo: [{ op: 'paid', a: { ...a, on: false } }] }; },
+    budgets(a, now) { for (const x of a.list) if (x.value !== ((s.budgets || {})[x.name] || 0)) { const r = run('budget', { cat: x.name, amount: x.value }, now); if (r.error) return { error: `${x.name}：${r.error}` }; } return { say: '預算存好了' }; },
+    ignore(a, now) { const r = run('ignore', { name: a.name, on: true }, now); return r.error ? r : { say: `${a.name} 不算固定扣款了`, undo: [{ op: 'ignore', a: { name: a.name, on: false } }] }; },
+    rule(a, now) { if (!a.cat) return { error: '先選一個分類' }; const r = run('rule', a, now); return r.error ? r : { say: `規則加好了${r.dropped ? `，${r.dropped} 家店的舊習慣改照這條` : ''}` }; },
+    unrule(a, now) { const cat = s.rules[a.word], r = run('rule', { word: a.word, cat: '' }, now); return r.error ? r : { say: '規則刪掉了', undo: [{ op: 'rule', a: { word: a.word, cat } }] }; },
+    habit(a, now) { const r = run('habit', a, now); return r.error ? r : { say: a.cat ? '改好了' : `忘掉${a.key}了，下次重新猜` }; },
+    lines(a, now) { const r = run('lines', a, now); return r.error ? r : { say: `補了 ${r.n} 筆到待記錄${r.full ? '。待記錄滿了，先處理一些再補' : ''}` }; },
+    fix(a, now) { const x = row(a.id), r = run('fix', a, now); return r.error ? r : { say: '改好了，在待記錄等你看', undo: [back(x)] }; },
+    bring(a, now) { const r = run('bring', { text: a.text }, now); return r.error ? r : { say: brought(r) }; },
+    restore(a, now) {
+      let d = null; try { d = JSON.parse(String(a.text).replace(/^\ufeff/, '')); } catch (e) { return { error: '讀不懂這個檔案' }; }
+      if (d && d.app === 'beep-rules') { const r = run('learned', { data: d }, now); return r.error ? r : { say: `帶進 ${r.n} 條` }; }
+      if (!d || d.app !== 'beep-backup' || !d.state) return { error: '這不是嗶一筆的備份' };
+      const inc = normalize(d.state), n = s.rows.length, old = s.wiped || 0;
+      // 清除之後再還原備份，是使用者明確要這些帳回來，所以當成現在新增的
+      if (old && inc.rows.length) { const t = Math.max(now, s.hi + 1); inc.rows = inc.rows.map((r) => (r.b <= old ? { ...r, b: t, f: {} } : r)); for (const m of ['learned', 'budgets', 'rules', 'ignore']) for (const k in inc[m]) inc.clk[`${m}:${k}`] = Math.max(inc.clk[`${m}:${k}`] || 0, t); inc.hi = t; }
+      s = merge(s, { ...inc, wiped: 0 }); return { say: `還原好了，多了 ${s.rows.length - n} 筆` };
+    },
+    wipe(a, now) { s = wipe(s, now); return { say: '都清掉了' }; },
+    undo(a, now) { for (const u of [...a.list].reverse()) { const r = run(u.op, u.a, now); if (r.error) return r; } return { say: '復原了' }; },
+    skip(a, now) { s = stamp(s, { ...s, skipped: [{ at: a.at, app: a.app, why: a.why }, ...s.skipped].slice(0, 30) }, now); return {}; },
+    // 通知進來。回傳夠寫一則「要記嗎」的通知
+    ingest(a, now) {
+      const r = run('ingest', { msg: a }, now); if (r.error) return r;
+      const x = r.id ? row(r.id) : null, tally = {};
+      for (const y of s.rows) if (y.status === 'done' && y.cat) tally[y.cat] = (tally[y.cat] || 0) + 1;
+      const offer = [...Object.keys(tally).sort((p, q) => tally[q] - tally[p] || (p < q ? -1 : 1)), '餐飲', '咖啡飲料', '生活用品', '購物'].filter((c, i, l) => l.indexOf(c) === i).slice(0, 3);
+      return { result: r.result, why: r.why || '', id: r.id || '', ask: !!x && x.status === 'pending' && x.amount > 0 && spendish(x), said: x ? `${shopName(x)} ${plus(x)}${x.amount ? cash(x) : '沒讀到金額'}` : '', cat: x ? x.cat : '', flag: x ? x.flag : '', offer };
+    },
+  };
+  return {
+    ok,
+    text: () => JSON.stringify(s),
+    waiting: () => s.rows.filter((r) => r.status === 'pending').length,
+    screen: (name, q, now) => SCREENS[name](s, q || {}, now),
+    file: (name, q, now) => FILES[name](s, q || {}, now),
+    act: (op, a, now) => { const r = ACTS[op](a || {}, now), { state, ...rest } = r; return { ...rest, waiting: s.rows.filter((x) => x.status === 'pending').length }; },
+  };
+}
+
+let b = openBook('');
+const J = (v) => JSON.stringify(v === undefined ? null : v), P = (t) => (t ? JSON.parse(t) : {});
+beep = {
+  open: (t) => { b = openBook(t); return b.ok; },
+  text: () => b.text(),
+  waiting: () => b.waiting(),
+  screen: (n, q, now) => J(b.screen(n, P(q), now)),
+  file: (n, q, now) => J(b.file(n, P(q), now)),
+  // 復原要用的資料對 Swift 來說只是一段文字，收著、需要時原樣交回來
+  act: (n, t, now) => { const a = P(t); if (typeof a.list === 'string') a.list = P(a.list); const r = b.act(n, a, now); if (r.undo) r.undo = J(r.undo); return J(r); },
+  read: (t) => { const p = parse(P(t)); return J(p.ok ? { ok: true, amount: p.amount, merchant: p.merchant } : { ok: false, why: p.why }); },
+};
+}
