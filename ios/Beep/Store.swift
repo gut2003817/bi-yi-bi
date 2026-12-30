@@ -118,6 +118,9 @@ final class Store {
     func woke() {
         Inbox.catchUp(); reload()
         if came { done() } else if UserDefaults.standard.bool(forKey: "wentOut") { UserDefaults.standard.set(false, forKey: "wentOut"); trial = .back }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sample") { return }
+        #endif
         if let n = home?.waiting, n > 0 { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]); Ask.clear([], left: n) } }
     }
     func heard() { if came, UIApplication.shared.applicationState == .active { done() } }

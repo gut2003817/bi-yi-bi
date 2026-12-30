@@ -89,7 +89,7 @@ struct Bar: View {
             item(.more, "更多", "ellipsis")
         }
         .padding(.top, 6).frame(maxWidth: 640).frame(maxWidth: .infinity)
-        .background(alignment: .top) { Color.paper.ignoresSafeArea(edges: .bottom); Color.rule.frame(height: 1.5) }
+        .background(alignment: .top) { Color.rule.frame(height: 1.5) }.background(Color.paper.ignoresSafeArea(edges: .bottom))
     }
     private func item(_ t: Tab, _ name: String, _ icon: String, badge: Int = 0) -> some View {
         Button { store.tab = t; if t == .book { store.reload() } } label: {

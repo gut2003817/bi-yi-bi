@@ -120,7 +120,7 @@ struct EditSheet: View {
         Section {
             Stepper(value: head, in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
             ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: name(i)); Toggle("還了", isOn: paid(i)).fixedSize() } }
-            Toggle("之後要報帳，先不算我的花費", isOn: $claim)
+            Toggle("之後要報帳，先不算我的花費", isOn: $claim).toggleStyle(BeeToggle())
         } footer: { Text(share) }
     }
     @ViewBuilder private func extras(_ r: Entry) -> some View {

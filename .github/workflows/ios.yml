@@ -24,7 +24,7 @@ jobs:
           xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: |BUILD" | grep -v "appintents" | sort -u
   test:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +53,6 @@ jobs:
             sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
             echo "SHOT-$1 $(base64 -i shot.jpg | tr -d '\n')"
           }
-          shot home "" 14; shot month -month; shot spend -spend; shot fixed -fixed; shot more -more; shot phone -phone; shot data -data; shot add -add; shot edit -edit
+          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot data -data; shot add -add; shot edit -edit
           xcrun simctl ui "$SIM" appearance dark
-          shot darkhome ""; shot darkspend -spend
+          shot darkhome ""

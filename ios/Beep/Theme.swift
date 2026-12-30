@@ -100,7 +100,7 @@ struct MonthBar: View {
         HStack(spacing: 0) {
             Text(title).font(.title2.weight(.heavy)); Spacer()
             Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("上個月")
-            Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(!canNext).accessibilityLabel("下個月")
+            Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(!canNext).opacity(canNext ? 1 : 0.3).accessibilityLabel("下個月")
         }.font(.body.weight(.bold)).foregroundStyle(Color.ink)
     }
 }
