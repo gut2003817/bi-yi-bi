@@ -221,7 +221,7 @@ with sync_playwright() as p:
 
     # iPhone App 裡：帳本由 App 存，通知由 App 交過來
     PHONE = "window.__sent=[];window.__beepBook=null;window.webkit={messageHandlers:{beep:{postMessage:(m)=>window.__sent.push(m)}}}"
-    g = page(390, 844, init=PHONE); ok('App 版一開始就說準備好了', g.evaluate("__sent.some(m=>m.op==='ready')"))
+    g = page(390, 844, init=PHONE); ok('App 版一開始就說準備好了，也沒有示範', g.evaluate("__sent.some(m=>m.op==='ready')") and '看示範' not in g.inner_text('body'))
     g.evaluate("window.beepInbox([{id:'1',notice:{app:'LINE',title:'LINE錢包',body:'LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫',at:Date.now()-6e4}},{id:'2',notice:{app:'示範銀行',title:'消費通知',body:'您的信用卡末四碼1234消費新臺幣35元，商店:連加*統一超商-天鑫',at:Date.now()-3e4}},{id:'3',skip:{app:'示範銀行',why:'驗證碼',at:Date.now()}}],{app:'示範銀行',at:Date.now(),said:'統一超商-天鑫 $35'})"); g.wait_for_timeout(100)
     m = g.evaluate("__sent.filter(m=>m.op==='save').pop()"); ok('App 交來的通知進待記錄，存好才說收到', n(g) == 1 and m['took'] == ['1', '2', '3'] and m['wait'] == 1 and '統一超商' in m['text'])
     sub(g, 'phone'); t = g.inner_text('main'); ok('App 版的設定頁只有兩步：加入捷徑、測試', '1　加入捷徑' in t and '2　測試' in t and 'Google' not in t)

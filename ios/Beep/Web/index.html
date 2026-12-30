@@ -1897,7 +1897,7 @@ function drawWait() {
   <div class="week">${['日', '一', '二', '三', '四', '五', '六'].map((x) => `<span>${x}</span>`).join('')}${T.map((k) => { const o = by[k] || { done: 0, wait: 0 }; return `<button data-day8="${k}" aria-pressed="${k === sel}" class="${k.slice(0, 7) !== cur ? 'out' : ''}" ${k > today ? 'disabled' : ''} aria-label="${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${o.done ? `，${o.done} 筆` : ''}${o.wait ? `，${o.wait} 筆待記錄` : ''}">${Number(k.slice(8))}<i>${o.done ? '<u></u>' : ''}${o.wait ? '<u class="w8"></u>' : ''}</i></button>`; }).join('')}</div>
   <div class="dayhead"><h3>${sel === today ? '今天' : `${p.m} 月 ${p.d} 日`}</h3>${spent ? `<span class="soft n">共 $${n0(spent)}</span>` : ''}</div>
   ${list.map(entry).join('') || (rows.length ? '<p class="none8">這天沒有紀錄</p>' : '')}</section>
-  ${rows.length && !pending().length ? `<p class="rest">${bee('zzz')}<span>都記完了，小嗶在等下一聲嗶。</span></p>` : ''}${rows.length ? '' : `<div class="calm">${bee('hi', 'xl')}<h2>讓小嗶幫你記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
+  ${rows.length && !pending().length ? `<p class="rest">${bee('zzz')}<span>都記完了，小嗶在等下一聲嗶。</span></p>` : ''}${rows.length ? '' : `<div class="calm">${bee('hi', 'xl')}<h2>讓小嗶幫你記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE || PHONE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
 }
 
 /* 花費 */
@@ -2386,6 +2386,7 @@ document.addEventListener('pointermove', overDay);
 document.addEventListener('pointerdown', overDay);
 
 /* 開始 */
+if (PHONE) $('modes').hidden = true; // 示範是給網頁訪客看的，自己的 App 不需要
 $('logo').innerHTML = bee('hi'); $('helper').innerHTML = bee('beep');
 try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || '{}') }; } catch (e) { /* 用預設 */ }
 tint();
