@@ -530,6 +530,8 @@ const MAX_PENDING = 500;
 const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, ...state.skipped].slice(0, 30) });
 
 // how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
+// App 的測試通知用這個店名。它不是真的花費，所以不猜分類、不說重複、也不學
+const TRIAL = '嗶一筆測試';
 function ingest(state, msg, now, how = {}) {
   const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
   // 沒有 App 名稱時，從通知內容認是哪家銀行或支付
@@ -561,9 +563,9 @@ function ingest(state, msg, now, how = {}) {
   const raw = p.sure && msg.amount != null ? '' : mask(`${clean(msg.title)} ${clean(msg.body)}`).slice(0, 300);
   const double = ago.some((x) => x <= 10 * MIN || how.pasted) || state.rows.some((r) => alike(r, p) && Math.abs(r.at - p.at) <= (r.apps.includes(app) ? 0 : 60 * MIN));
   const flag = [!p.amount ? '沒有讀到金額' : p.hint || (p.sure ? '' : '金額請再看一眼'), double ? '附近有同金額的一筆，可能重複' : '', how.pasted && !how.timed ? (how.dated ? '通知只寫了日期' : '通知沒寫日期，先當成今天') : ''].filter(Boolean).join('。');
-  const s = suggest(p.merchant, state.learned, state.rules);
+  const trial = p.merchant === TRIAL, s = trial ? { cat: '', how: '', why: '' } : suggest(p.merchant, state.learned, state.rules);
   const id = same + at.toString(36);
-  const row = { id, hash: h, at: p.at, status: 'pending', type: p.type, amount: p.amount, cur: p.cur, merchant: p.merchant, cat: p.type === 'spend' || p.type === 'refund' ? s.cat : '', how: s.how, why: s.why, card: p.card, apps: [app], claim: false, note: '', raw, flag };
+  const row = { id, hash: h, at: p.at, status: 'pending', type: p.type, amount: p.amount, cur: p.cur, merchant: p.merchant, cat: p.type === 'spend' || p.type === 'refund' ? s.cat : '', how: s.how, why: s.why, card: p.card, apps: [app], claim: false, note: '', raw, flag: trial ? '這是測試，按略過就好' : flag };
   if (how.pasted && !how.timed) row.noTime = true;
   return { state: { ...state, rows: [row, ...state.rows] }, result: 'added', id };
 }
@@ -629,7 +631,7 @@ function confirm(state, id, patch) {
   if (counts && !row.cat) return { state, error: '先選一個分類' };
   if (!counts) row.cat = '';
   const changed = r.status !== 'done' || r.cat !== row.cat || r.merchant !== row.merchant;
-  const next = { ...put(state, row), learned: counts && changed ? learn(state.learned, row.merchant, row.cat) : state.learned };
+  const next = { ...put(state, row), learned: counts && changed && row.merchant !== TRIAL ? learn(state.learned, row.merchant, row.cat) : state.learned };
   return { state: resuggest(next, state) };
 }
 // 學到新習慣或改了規則後，其他待確認的也跟著更新。

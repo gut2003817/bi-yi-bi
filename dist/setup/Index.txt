@@ -116,6 +116,7 @@ dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);width:m
 .hi8{display:grid;grid-template-columns:76px 1fr;gap:16px;align-items:center;margin-bottom:8px}.setup .opt{border:0;background:var(--card);justify-items:start}.setup .opt h3{margin:0}.setup details{border-bottom:1px solid var(--line)}.setup details[open]{padding-bottom:14px}
 /* 在 App 裡：字不能選取、長按不跳選單、點了不閃灰。輸入框照常可以選字和貼上 */
 [data-phone]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}[data-phone] :is(input,textarea){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}[data-phone] button:active{opacity:.6}
+#sheet .memo{font-size:16px}
 
 </style>
 </head>
@@ -680,6 +681,8 @@ const MAX_PENDING = 500;
 const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, ...state.skipped].slice(0, 30) });
 
 // how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
+// App 的測試通知用這個店名。它不是真的花費，所以不猜分類、不說重複、也不學
+const TRIAL = '嗶一筆測試';
 function ingest(state, msg, now, how = {}) {
   const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
   // 沒有 App 名稱時，從通知內容認是哪家銀行或支付
@@ -711,9 +714,9 @@ function ingest(state, msg, now, how = {}) {
   const raw = p.sure && msg.amount != null ? '' : mask(`${clean(msg.title)} ${clean(msg.body)}`).slice(0, 300);
   const double = ago.some((x) => x <= 10 * MIN || how.pasted) || state.rows.some((r) => alike(r, p) && Math.abs(r.at - p.at) <= (r.apps.includes(app) ? 0 : 60 * MIN));
   const flag = [!p.amount ? '沒有讀到金額' : p.hint || (p.sure ? '' : '金額請再看一眼'), double ? '附近有同金額的一筆，可能重複' : '', how.pasted && !how.timed ? (how.dated ? '通知只寫了日期' : '通知沒寫日期，先當成今天') : ''].filter(Boolean).join('。');
-  const s = suggest(p.merchant, state.learned, state.rules);
+  const trial = p.merchant === TRIAL, s = trial ? { cat: '', how: '', why: '' } : suggest(p.merchant, state.learned, state.rules);
   const id = same + at.toString(36);
-  const row = { id, hash: h, at: p.at, status: 'pending', type: p.type, amount: p.amount, cur: p.cur, merchant: p.merchant, cat: p.type === 'spend' || p.type === 'refund' ? s.cat : '', how: s.how, why: s.why, card: p.card, apps: [app], claim: false, note: '', raw, flag };
+  const row = { id, hash: h, at: p.at, status: 'pending', type: p.type, amount: p.amount, cur: p.cur, merchant: p.merchant, cat: p.type === 'spend' || p.type === 'refund' ? s.cat : '', how: s.how, why: s.why, card: p.card, apps: [app], claim: false, note: '', raw, flag: trial ? '這是測試，按略過就好' : flag };
   if (how.pasted && !how.timed) row.noTime = true;
   return { state: { ...state, rows: [row, ...state.rows] }, result: 'added', id };
 }
@@ -779,7 +782,7 @@ function confirm(state, id, patch) {
   if (counts && !row.cat) return { state, error: '先選一個分類' };
   if (!counts) row.cat = '';
   const changed = r.status !== 'done' || r.cat !== row.cat || r.merchant !== row.merchant;
-  const next = { ...put(state, row), learned: counts && changed ? learn(state.learned, row.merchant, row.cat) : state.learned };
+  const next = { ...put(state, row), learned: counts && changed && row.merchant !== TRIAL ? learn(state.learned, row.merchant, row.cat) : state.learned };
   return { state: resuggest(next, state) };
 }
 // 學到新習慣或改了規則後，其他待確認的也跟著更新。
@@ -1724,13 +1727,14 @@ const PHONE = window.webkit && window.webkit.messageHandlers && window.webkit.me
 if (PHONE) { document.documentElement.dataset.phone = ''; document.querySelector('meta[name=viewport]').content += ',maximum-scale=1,user-scalable=no'; }
 let last = window.__beepLast || null, passed = window.__beepPassed || 0, setup = '';
 // 設好流程的捷徑分享連結。填上之後，使用者按一下就能加入，不用自己做
-const RECIPE = '';
+const RECIPE = 'https://www.icloud.com/shortcuts/7de0c6dc76b549719ea0dc075bc9b540';
 const KEY = 'beep-book', PREF = 'beep-pref';
 const claude = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
 
 const book = { mine: fresh(), demo: null };
 let mode = 'mine', tab = 'wait', page = '', ym = monthOf(Date.now()), busy = false, turn = 0, toastTimer;
 let edit = {}, filter = { kind: '', cat: '' }, daySel = 0, pasteMode = false, view = 'one', day = '', monthly = false, size = 'half', qcat = '';
+const memo = {}; // 還沒按記錄前先打好的備註
 const choice = {}; // 待記錄那幾筆，還沒按記錄前改過的分類
 const picks = {}; // 整批整理時改過的分類
 const keep = { q: '', bill: '', map: null, card: '', word: '', cat: '', probe: '', all: false };
@@ -1864,10 +1868,12 @@ function drawGroups(P) {
 }
 // 下方的待記錄視窗。付款通知進來就停在這裡，只有「記錄」和「略過」能讓它離開
 const catOf = (r) => (has(choice, r.id) ? choice[r.id] : r.cat);
+const memoOf = (r) => (has(memo, r.id) ? memo[r.id] : r.note);
 function todo(r) {
   const c = catOf(r), sp = spendish(r), same = r.flag && maybeSame(S().rows, r)[0];
   return `<div class="todo" data-todo="${esc(r.id)}"><button class="what" data-open="${esc(r.id)}"><span class="cash">${r.amount ? money(r) : '沒讀到'}</span><span class="who8"><b>${esc(r.merchant || '沒寫店名')}</b><small>${when(r)}，${r.apps.map(esc).join('和')}</small></span></button>
     ${r.flag ? `<p class="flag">${esc(r.flag)}${same ? `：${when(same)}「${esc(same.merchant || '沒寫店名')}」${money(same)}` : ''}</p>` : ''}
+    <input class="memo" data-memo="${esc(r.id)}" maxlength="80" enterkeyhint="done" aria-label="備註" value="${esc(memoOf(r))}" placeholder="備註，可以不填">
     <div class="do8">${sp ? `<select data-pick1="${esc(r.id)}" aria-label="分類">${c ? '' : '<option value="">是哪一類？</option>'}${CATS.map((x) => `<option ${x === c ? 'selected' : ''}>${x}</option>`).join('')}</select>` : `<p class="soft">${TYPE_NAME[r.type]}，不算花費</p>`}<button class="no" data-skip="${esc(r.id)}">略過</button><button class="main" data-rec="${esc(r.id)}">記錄</button></div>
     ${sp && c ? `<small>${c === r.cat ? esc(reason(r, S().rows)) : '你剛剛選的'}</small>` : ''}</div>`;
 }
@@ -1901,7 +1907,7 @@ function drawWait() {
   <div class="week">${['日', '一', '二', '三', '四', '五', '六'].map((x) => `<span>${x}</span>`).join('')}${T.map((k) => { const o = by[k] || { done: 0, wait: 0 }; return `<button data-day8="${k}" aria-pressed="${k === sel}" class="${k.slice(0, 7) !== cur ? 'out' : ''}" ${k > today ? 'disabled' : ''} aria-label="${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${o.done ? `，${o.done} 筆` : ''}${o.wait ? `，${o.wait} 筆待記錄` : ''}">${Number(k.slice(8))}<i>${o.done ? '<u></u>' : ''}${o.wait ? '<u class="w8"></u>' : ''}</i></button>`; }).join('')}</div>
   <div class="dayhead"><h3>${sel === today ? '今天' : `${p.m} 月 ${p.d} 日`}</h3>${spent ? `<span class="soft n">共 $${n0(spent)}</span>` : ''}</div>
   ${list.map(entry).join('') || (rows.length ? '<p class="none8">這天沒有紀錄</p>' : '')}</section>
-  ${rows.length && !pending().length ? `<p class="rest">${bee('zzz')}<span>都記完了，小嗶在等下一聲嗶。</span></p>` : ''}${rows.length ? '' : `<div class="calm">${bee('hi', 'xl')}<h2>讓小嗶幫你記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE || PHONE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
+  ${rows.length && !pending().length ? `<p class="rest">${bee('zzz')}<span>都記完了，小嗶在等下一聲嗶。</span></p>` : ''}${rows.length ? '' : passed || last || S().rows.length ? `<div class="calm">${bee('hi', 'xl')}<p class="soft">小嗶在聽，付款就會嗶一聲。</p></div>` : `<div class="calm">${bee('hi', 'xl')}<h2>讓小嗶幫你記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE || PHONE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
 }
 
 /* 花費 */
@@ -2103,7 +2109,7 @@ const sound = () => `<label class="ck gap"><input type="checkbox" id="sound" ${p
 // 重畫會換掉整塊內容，所以先記住焦點和游標，畫完放回去
 function draw() {
   const a = document.activeElement, dlg = $('dlg').open;
-  const attr = a && ['data-m', 'data-tab', 'data-open', 'data-cat', 'data-copy', 'data-kind', 'data-more', 'data-budget', 'data-habit', 'data-gcat', 'data-group', 'data-pick1', 'data-skip', 'data-rec', 'data-size8', 'data-step', 'data-day8', 'data-monthly', 'data-view', 'data-go', 'data-all'].find((k) => a.hasAttribute(k));
+  const attr = a && ['data-m', 'data-tab', 'data-open', 'data-cat', 'data-copy', 'data-kind', 'data-more', 'data-budget', 'data-habit', 'data-gcat', 'data-group', 'data-pick1', 'data-memo', 'data-skip', 'data-rec', 'data-size8', 'data-step', 'data-day8', 'data-monthly', 'data-view', 'data-go', 'data-all'].find((k) => a.hasAttribute(k));
   const inBox = a && ($('main').contains(a) ? $('main') : $('sheet').contains(a) ? $('sheet') : null);
   const where = !a || dlg || !inBox ? '' : a.id ? '#' + CSS.escape(a.id) : attr ? `[${attr}="${CSS.escape(a.getAttribute(attr))}"]` : '';
   const caret = where && a.matches('input:not([type=checkbox]):not([type=datetime-local]),textarea') ? [a.selectionStart, a.selectionEnd] : null;
@@ -2220,7 +2226,7 @@ function paintAdd() {
   $('qwhy').textContent = !name ? '' : qcat ? '你選的' : s.why;
 }
 function openRow(r) {
-  const wait = r.status === 'pending'; edit = has(choice, r.id) ? { cat: choice[r.id] } : {};
+  const wait = r.status === 'pending'; edit = { ...(has(choice, r.id) ? { cat: choice[r.id] } : {}), ...(has(memo, r.id) ? { note: memo[r.id] } : {}) };
   dialog(`<div class="tick plain" data-form="${esc(r.id)}">${wait ? `<p class="soft">${when(r)}，${r.apps.map(esc).join('和')}${/^\d{4}$/.test(r.card) ? `，卡片 ${esc(r.card)}` : ''}${r.apps.length > 1 ? '。通知已合併' : ''}</p>${r.flag ? `<p class="flag">${esc(r.flag)}</p>` : ''}${sameBox(r)}` : ''}<label class="f"><span>哪一家</span><input class="shop" id="dm" data-f="merchant" maxlength="30" value="${esc(r.merchant)}" placeholder="通知沒寫店名，自己補上"></label>${goods(r)}${form(r, edit, 'd')}
     ${wait && r.raw ? `<details class="raw"><summary>看通知原文</summary><p>${esc(r.raw)}</p><p>記錄後就會刪掉。</p></details>` : ''}<div class="row do"><p class="flag" data-err role="alert"></p><button class="main grow" data-ok>${wait ? '記錄' : '存起來'}</button><button data-no>${wait ? '略過' : '刪掉'}</button><button data-close>關閉</button></div></div>`, wait ? '記錄這一筆' : '修改這一筆');
 }
@@ -2246,9 +2252,9 @@ const ACT = {
     const r = rowOf(v), c = catOf(r), sel = b.parentNode.querySelector('select');
     if (!r.amount) { openRow(r); return; }
     if (spendish(r) && !c) { toast('先選分類，下次去這家就會自己填'); if (sel) sel.focus(); return; }
-    const p = spendish(r) ? { cat: c } : {}, u = undoing(r, p), res = await run('confirm', { id: v, patch: p });
+    const p = { ...(spendish(r) ? { cat: c } : {}), note: memoOf(r).trim() }, u = undoing(r, p), res = await run('confirm', { id: v, patch: p });
     if (res.error) return toast(res.error);
-    delete choice[v]; beep(); toast(`記好了${c ? `，${c}` : ''}`, '復原', () => undo([u]));
+    delete choice[v]; delete memo[v]; beep(); toast(`記好了${c ? `，${c}` : ''}`, '復原', () => undo([u]));
   },
   size8: () => { size = size === 'peek' ? 'half' : size === 'half' ? 'full' : 'peek'; paintSheet(); $('sheet').querySelector('.grab').focus({ preventScroll: true }); },
   day8: (v) => { day = v; draw(); },
@@ -2340,6 +2346,7 @@ document.addEventListener('click', (e) => {
 $('reader').addEventListener('submit', (e) => { e.preventDefault(); quick(); });
 document.addEventListener('input', (e) => {
   const t = e.target, f = t.dataset.f;
+  if (t.dataset.memo) { memo[t.dataset.memo] = t.value; return; }
   if (t.id === 'qm') { qcat = ''; paintAdd(); return; }
   if (t.id === 'try') { const v = t.value.trim(), p = v ? parse({ body: v, at: now() }) : null; $('tryout').textContent = !p ? '' : !p.ok ? `不會記：${p.why}` : `${TYPE_NAME[p.type]} ${p.cur} ${n0(p.amount)}，店家${p.merchant ? '「' + p.merchant + '」' : '沒讀到'}${p.merchant ? `，分類會先選「${suggest(p.merchant, S().learned, S().rules).cat || '留給你選'}」` : ''}${p.sure ? '' : '。金額不太確定，會請你再看一眼'}`; return; }
   if (t.dataset.keep) { keep[t.dataset.keep] = t.value; if (t.id === 'probe') $('probed').textContent = probe(); if (t.id === 'q' && !e.isComposing) draw(); if (t.id === 'bill') { keep.map = null; clearTimeout(draw.bill); draw.bill = setTimeout(draw, t.value.length > 5000 ? 400 : 150); } return; }
@@ -2372,6 +2379,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.isComposing || e.keyCode === 229) { if (e.target.closest('#reader')) e.preventDefault(); return; }
   if (e.target.matches('input[data-f]:not([type=checkbox]),input[data-who]')) { e.preventDefault(); submit(e.target.closest('[data-form]')); }
+  else if (e.target.matches('[data-memo]')) { e.preventDefault(); e.target.blur(); }
   else if (e.target.matches('#word')) { e.preventDefault(); ACT.rule(); }
   else if (e.target.matches('[data-b]')) { e.preventDefault(); ACT.setb(); }
 });

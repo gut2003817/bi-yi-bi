@@ -70,6 +70,8 @@ with sync_playwright() as p:
     tile(g, '天鑫門市').locator('[data-rec]').click(); ok('沒分類時按記錄，會請你先選', '先選分類' in g.inner_text('#toast') and n(g) == 1)
     g.select_option('[data-pick1]', '餐飲'); g.wait_for_timeout(60); tile(g, '天鑫門市').locator('[data-rec]').click(); g.wait_for_timeout(90)
     ok('選好按記錄就進帳本，視窗收掉', n(g) == 0 and g.is_hidden('#sheet') and g.locator('.ent.gray').count() == 0 and '餐飲' in g.inner_text('.ent'))
+    notice(g, 77, '備註測試店'); g.fill('[data-memo]', '跟小美吃'); g.select_option('[data-pick1]', '餐飲'); g.wait_for_timeout(60)
+    ok('備註直接在待記錄寫，換分類也不會不見', g.input_value('[data-memo]') == '跟小美吃'); g.screenshot(path='/tmp/memo.png'); g.click('[data-rec]'); g.wait_for_timeout(90); ok('按記錄，備註一起記下來', any(r['note'] == '跟小美吃' and r['status'] == 'done' for r in st(g)['rows'])); g.click('#toast button'); g.wait_for_timeout(90); g.click('[data-skip]'); g.wait_for_timeout(90)
     notice(g, 90, '天鑫門市'); ok('下次同一家自動填上次的分類', g.input_value('[data-pick1]') == '餐飲' and '你上次這樣歸' in g.inner_text('.todo'))
     g.reload(); g.wait_for_timeout(150); ok('沒處理的一直都在', n(g) == 1)
     g.click('[data-skip]'); g.wait_for_timeout(90); ok('按略過才會消失', n(g) == 0 and '$90' not in g.inner_text('main')); g.click('#toast button'); g.wait_for_timeout(90); ok('略過可以復原', n(g) == 1)
@@ -231,6 +233,7 @@ with sync_playwright() as p:
     ok('從捷徑回來，自動帶到測試', '按一下，看看有沒有通' in g.inner_text('main') and 'main' in g.get_attribute('[data-test]', 'class')); g.screenshot(path='/tmp/setup1.png')
     g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關有沒有打開' in g.inner_text('main'))
     g.evaluate("window.beepSetup('passed')"); g.wait_for_timeout(60); ok('通了會跳回首頁說一聲', '通了！' in g.inner_text('#toast') and g.is_visible('#sheet')); sub(g, 'phone'); ok('通了會說', '通了，之後付款會自己記' in g.inner_text('main') and n(g) == 1); g.evaluate("document.querySelector('#toast').hidden=true"); g.screenshot(path='/tmp/setup2.png')
+    p = page(390, 844, init="window.webkit={messageHandlers:{beep:{postMessage(){}}}};window.__beepBook=null;window.__beepLast=null;window.__beepPassed=1"); ok('設定好之後首頁只留小嗶，不再叫你設定', '讓小嗶幫你記' not in p.inner_text('main') and p.locator('.calm svg').count() == 1); p.screenshot(path='/tmp/calm.png')
     # 試算表版
     g = page(init=SHEET); g.wait_for_selector('.todo')
     ok('試算表版：沒有示範切換，店名裡的標籤不會被執行', g.is_hidden('#modes') and g.locator('#stage img').count() == 0 and '<img' in g.inner_text('.todo') and '試算表' in g.inner_text('#where'))

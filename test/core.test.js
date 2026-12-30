@@ -160,3 +160,12 @@ test('CSV：防公式、引號與逗號、中文開頭標記、自己負擔的�
   const x = L.csv([have({ merchant: '=HYPERLINK("http://x","a")', note: '甲,乙\n丙', split: { people: [{ name: '+小安', paid: false }] } }), have({ merchant: '@cmd', note: '-1+1', claim: true })]);
   const [h, a, b] = x.split('\r\n'); A.equal(h[0], '\ufeff'); A.match(a, /"'=HYPERLINK\(""http:\/\/x"",""a""\)"/); A.match(a, /,100,50,,'\+小安未還,"甲,乙 丙",,$/); A.match(b, /'@cmd.*,100,0,是,,'-1\+1,,$/);
 });
+
+test('App 的測試通知：進待記錄，但不猜分類、不說重複、記了也不學', () => {
+  const t = Date.UTC(2026, 11, 30, 12), msg = (at) => ({ app: '嗶一筆', title: '消費通知', body: '消費 NT$1，商店:嗶一筆測試', at });
+  const { apply } = L, assert = A; let s = apply(L.empty(), 'ingest', { msg: msg(t) }, t).state;
+  s = apply(s, 'confirm', { id: s.rows[0].id, patch: { cat: '醫療' } }, t).state;
+  assert.deepEqual(s.learned, {});
+  s = apply(s, 'ingest', { msg: msg(t + 6e4) }, t + 6e4).state;
+  assert.equal(s.rows[0].cat, ''); assert.equal(s.rows[0].flag, '這是測試，按略過就好');
+});
