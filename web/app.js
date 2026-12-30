@@ -414,7 +414,8 @@ function draw() {
   $('main').querySelectorAll('details>summary>b:first-child').forEach((x) => { if (opened.includes(x.textContent)) x.parentNode.parentNode.open = true; });
   if (wasCols && $('main').querySelector('.cols')) $('main').querySelector('.cols').open = true;
   const to = where && inBox.querySelector(where);
-  if (to) { to.focus({ preventScroll: true }); if (caret) to.setSelectionRange(...caret); }
+  // iPhone 上選單一拿到焦點就會自己打開，選完又跳出來一次，所以觸控裝置不放回去
+  if (to && !(to.matches('select') && matchMedia('(pointer:coarse)').matches)) { to.focus({ preventScroll: true }); if (caret) to.setSelectionRange(...caret); }
 }
 let usualKey = '';
 function paint() {

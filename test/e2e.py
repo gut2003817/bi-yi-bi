@@ -233,6 +233,10 @@ with sync_playwright() as p:
     ok('從捷徑回來，自動帶到測試', '按一下，看看有沒有通' in g.inner_text('main') and 'main' in g.get_attribute('[data-test]', 'class')); g.screenshot(path='/tmp/setup1.png')
     g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關有沒有打開' in g.inner_text('main'))
     g.evaluate("window.beepSetup('passed')"); g.wait_for_timeout(60); ok('通了會跳回首頁說一聲', '通了！' in g.inner_text('#toast') and g.is_visible('#sheet')); sub(g, 'phone'); ok('通了會說', '通了，之後付款會自己記' in g.inner_text('main') and n(g) == 1); g.evaluate("document.querySelector('#toast').hidden=true"); g.screenshot(path='/tmp/setup2.png')
+    # 觸控裝置選完分類，焦點不能回到選單，不然 iPhone 會再打開一次；電腦用鍵盤的人則要留在原地
+    for touch in (True, False):
+        p = page(390 if touch else 1200, 844, init=f"{{const o=matchMedia.bind(window);window.matchMedia=q=>q==='(pointer:coarse)'?{{matches:{'true' if touch else 'false'}}}:o(q)}}"); notice(p, 77, '選單測試店'); p.focus('[data-pick1]'); p.select_option('[data-pick1]', '餐飲'); p.wait_for_timeout(60)
+        ok('選完分類選單不會再跳出來' if touch else '用鍵盤選分類，焦點留在原地', p.input_value('[data-pick1]') == '餐飲' and p.evaluate("document.activeElement.matches('select')") != touch)
     p = page(390, 844, init="window.webkit={messageHandlers:{beep:{postMessage(){}}}};window.__beepBook=null;window.__beepLast=null;window.__beepPassed=1"); ok('設定好之後首頁只留小嗶，不再叫你設定', '讓小嗶幫你記' not in p.inner_text('main') and p.locator('.calm svg').count() == 1); p.screenshot(path='/tmp/calm.png')
     # 試算表版
     g = page(init=SHEET); g.wait_for_selector('.todo')
