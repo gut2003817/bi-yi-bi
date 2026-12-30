@@ -364,7 +364,7 @@ function drawPhone() {
     <h3>捷徑直接送過去</h3><ol class="steps"><li>自動化一樣選<b>通知</b>，動作改用<b>取得 URL 內容</b>，網址貼「收通知」那一個，方法選 <b>POST</b>，要求主體選 <b>JSON</b>。</li>
     <li>加入四個文字欄位：<table><tr><th>名稱</th><th>內容</th></tr><tr><td><code>key</code></td><td>剛才那串金鑰</td></tr><tr><td><code>app</code></td><td>變數「通知」的 App</td></tr><tr><td><code>title</code></td><td>變數「通知」的標題</td></tr><tr><td><code>body</code></td><td>變數「通知」的內文</td></tr></table></li></ol>
     <p>金鑰被別人看到：在 Apps Script 執行 <code>resetKey</code>，舊的立刻失效，再把新的貼進捷徑。更新程式時，兩個部署都要到<b>管理部署作業</b>改成新版本，網址不會變。沒有網路時那則通知不會補送。</p>`;
-  return `<div class="narrow"><h2>讓 iPhone 自動收通知</h2><p>付款通知一來，捷徑就把內容接在一個文字檔後面。想記帳時把檔案帶進來，一次整理完。檔案在你自己的 iCloud，不經過別人。</p>
+  return `<div class="narrow"><h2>讓 iPhone 自動收通知</h2><p class="opt"><b>手機已經裝了嗶一筆 App？不用看這頁。</b>打開 App，到「更多 → 自動收付款通知」，照那邊的兩步做就好。這頁是給沒裝 App 的人用的。</p><p>付款通知一來，捷徑就把內容接在一個文字檔後面。想記帳時把檔案帶進來，一次整理完。檔案在你自己的 iCloud，不經過別人。</p>
     <h3>設定一次就好</h3><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
     <ol class="steps"><li>打開「捷徑」，新增自動化，選<b>通知</b>，加入你的銀行、支付 App 和 LINE，並確認自動化的開關是打開的。</li>
     <li>加一個<b>文字</b>動作，先貼上這段：<button data-boxtext>複製文字</button><br>再把四個空格換成變數「通知」的日期、App、標題、內文。</li>
