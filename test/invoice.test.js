@@ -121,3 +121,9 @@ test('發票和品項存進去再讀出來一樣，兩台裝置合併也在', ()
   A.equal(canon(t.rows), canon(s.rows)); A.equal(canon(merge(t, fresh()).rows), canon(s.rows));
   A.equal(normalize({ rows: [{ ...s.rows[0], inv: '<b>', items: [['x', 'y'], 5, ['<img>', 3]] }] }).rows[0].inv, undefined);
 });
+test('iPhone 只給套件識別碼、甚至沒給 App 時，照樣分得出 LINE 聊天和來源', () => {
+  const chat = ingest(empty(), { app: 'jp.naver.line', title: '小安', body: '我付款 300 元成功了', at: NOW }, NOW); A.equal(chat.result, 'skipped'); A.match(chat.why, /LINE/);
+  const pay = ingest(empty(), { app: 'jp.naver.line', title: 'LINE錢包', body: 'LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫', at: NOW }, NOW); A.deepEqual(pay.state.rows[0].apps, ['LINE']);
+  const two = ingest(pay.state, { app: '', title: '玉山銀行', body: '您的信用卡末四碼1234消費新臺幣35元，商店:統一超商', at: NOW + 3e4 }, NOW + 3e4); A.equal(two.result, 'merged'); A.deepEqual(two.state.rows[0].apps, ['LINE', '玉山銀行']);
+  A.deepEqual(ingest(empty(), { app: 'tw.com.example.bank', title: '消費通知', body: '消費 50 元，商店:甲店', at: NOW }, NOW).state.rows[0].apps, ['付款通知']);
+});

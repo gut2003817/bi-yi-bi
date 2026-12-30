@@ -127,7 +127,7 @@ App 和網頁用同一份畫面和 `core/`。Swift 只負責四件事：提供�
 ## 測試結果
 
 ```
-npm test               # 單元測試、模擬後端、模擬雲端，124 項
+npm test               # 單元測試、模擬後端、模擬雲端，125 項
 npm run eval           # 通知測試集
 npm run review         # 通知審查集
 python3 test/e2e.py    # Chrome 流程與截圖，185 項

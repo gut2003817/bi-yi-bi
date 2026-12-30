@@ -153,6 +153,9 @@ export function timeOf(text, received) {
   return received - t < 7 * 24 * HOUR && t - received < HOUR / 6 ? t : received;
 }
 
+// iOS 27 的通知自動化常常拿不到 App 名稱，只有套件識別碼（例如 jp.naver.line）
+export const appName = (v) => { const s = clean(v); return /naver\.line/i.test(s) ? 'LINE' : /^[\w-]+(?:\.[\w-]+){2,}$/.test(s) ? '' : s; };
+
 const skip = (why) => ({ ok: false, why });
 
 export function parse(msg) {
@@ -168,7 +171,7 @@ export function parse(msg) {
   }
   if (!body && !title) return skip('空白通知');
   // LINE 是聊天軟體：只收錢包與銀行官方帳號，朋友傳來的訊息一律不看也不存
-  if (/^line$/i.test(clean(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
+  if (/^line$/i.test(appName(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
   if (/貨到付款|欠我|你欠|幫我付|記得付/.test(text)) return skip('還沒付款');
   const plain = text.replace(ADVICE, ' ');
   if (OTP.test(plain) || (OTP.test(text) && LONE_CODE.test(text))) return skip('驗證碼');

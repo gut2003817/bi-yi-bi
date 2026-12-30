@@ -329,6 +329,9 @@ function timeOf(text, received) {
   return received - t < 7 * 24 * HOUR && t - received < HOUR / 6 ? t : received;
 }
 
+// iOS 27 的通知自動化常常拿不到 App 名稱，只有套件識別碼（例如 jp.naver.line）
+const appName = (v) => { const s = clean(v); return /naver\.line/i.test(s) ? 'LINE' : /^[\w-]+(?:\.[\w-]+){2,}$/.test(s) ? '' : s; };
+
 const skip = (why) => ({ ok: false, why });
 
 function parse(msg) {
@@ -344,7 +347,7 @@ function parse(msg) {
   }
   if (!body && !title) return skip('空白通知');
   // LINE 是聊天軟體：只收錢包與銀行官方帳號，朋友傳來的訊息一律不看也不存
-  if (/^line$/i.test(clean(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
+  if (/^line$/i.test(appName(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
   if (/貨到付款|欠我|你欠|幫我付|記得付/.test(text)) return skip('還沒付款');
   const plain = text.replace(ADVICE, ' ');
   if (OTP.test(plain) || (OTP.test(text) && LONE_CODE.test(text))) return skip('驗證碼');
@@ -676,7 +679,9 @@ const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, .
 // how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
 function ingest(state, msg, now, how = {}) {
   const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
-  let app = clean(msg.app).slice(0, 20) || '未知來源';
+  // 沒有 App 名稱時，從通知內容認是哪家銀行或支付
+  const from = sourceOf(clean(`${msg.title || ''} ${msg.body || ''}`));
+  let app = appName(msg.app).slice(0, 20) || (from === '貼上' ? '付款通知' : from);
   const p = parse({ ...msg, at });
   if (!p.ok) return { state: SKIP(state, at, app, p.why), result: 'skipped', why: p.why };
   // 銀行也會用 LINE 官方帳號通知。來源要記成銀行，才能和 LINE Pay 那則併在一起
@@ -2033,10 +2038,11 @@ function drawPhone() {
   if (PHONE) return `<div class="narrow"><h2>自動收付款通知</h2><p>設定一次，之後付款通知一到就會出現在待記錄，不用打開嗶一筆。</p>
     <p><b>${last ? `上次收到：${when({ at: last.at })}，${esc(last.app || '沒寫來源')}。${esc(last.said)}` : '還沒有收過通知。'}</b></p>
     <h3>怎麼設定</h3><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
-    <ol class="steps"><li><button class="main" data-tell="shortcuts">打開捷徑</button><br>到<b>自動化</b>按 <b>＋</b>，選<b>通知</b>。</li>
-    <li>App 選你的銀行、支付 App 和 LINE，再選<b>立即執行</b>。</li>
-    <li>動作搜尋<b>嗶一筆</b>，選<b>收下付款通知</b>。</li>
-    <li>把 App、標題、內文、時間四格，都換成變數「通知」裡同名的那一項。</li></ol>
+    <ol class="steps"><li><button class="main" data-tell="shortcuts">打開捷徑</button><br>按 <b>＋</b> 新增一個捷徑，點<b>自動化</b>，選<b>通知</b>。</li>
+    <li>App 加入你的銀行、支付 App 和 LINE。下面的文字篩選都留空。</li>
+    <li>在最下面搜尋<b>嗶一筆</b>，選<b>收下付款通知</b>。</li>
+    <li>標題、內文、時間三格，都點一下 →<b>選取變數</b>→<b>通知</b>，再點一次選同名的那一項。App 那格最後要選<b>套件識別碼</b>。</li>
+    <li>點最上面那個自動化旁邊的箭頭，確認開關是<b>打開</b>的。</li></ol>
     <h3>確認有沒有通</h3><p>先試這個 App 收不收得到，會多一筆 1 元的待記錄，按略過就好。真的通知要付一次款才知道。</p><p><button data-tell="sample">送一則測試</button></p>
     <h3>哪些不會記</h3><p>驗證碼、交易失敗、帳單提醒、廣告、LINE 聊天都會略過，而且內文不會存進手機。</p>${(S().skipped || []).length ? `<table><tr><th>時間</th><th>來源</th><th>為什麼沒記</th></tr>${S().skipped.slice(0, 8).map((s) => `<tr><td>${md(s.at)}</td><td>${esc(s.app)}</td><td>${esc(s.why)}</td></tr>`).join('')}</table>` : ''}
     <h3>還沒升級 iOS 27</h3><p>自動化改選<b>交易</b>，動作選<b>收下 Apple Pay 付款</b>。只有感應 Apple Pay 會觸發，LINE Pay 和掃碼付款抓不到。</p>
@@ -2054,7 +2060,7 @@ function drawPhone() {
     <p>金鑰被別人看到：在 Apps Script 執行 <code>resetKey</code>，舊的立刻失效，再把新的貼進捷徑。更新程式時，兩個部署都要到<b>管理部署作業</b>改成新版本，網址不會變。沒有網路時那則通知不會補送。</p>`;
   return `<div class="narrow"><h2>讓 iPhone 自動收通知</h2><p>付款通知一來，捷徑就把內容接在一個文字檔後面。想記帳時把檔案帶進來，一次整理完。檔案在你自己的 iCloud，不經過別人。</p>
     <h3>設定一次就好</h3><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
-    <ol class="steps"><li>打開「捷徑」，新增自動化，選<b>通知</b>，加入你的銀行、支付 App 和 LINE，再選<b>立即執行</b>。</li>
+    <ol class="steps"><li>打開「捷徑」，新增自動化，選<b>通知</b>，加入你的銀行、支付 App 和 LINE，並確認自動化的開關是打開的。</li>
     <li>加一個<b>文字</b>動作，先貼上這段：<button data-boxtext>複製文字</button><br>再把四個空格換成變數「通知」的日期、App、標題、內文。</li>
     <li>再加<b>附加到文字檔案</b>，檔名打 <code>嗶一筆.txt</code>，打開「換新行」。</li></ol>
     <h3>要記帳的時候</h3><p>選 iCloud 雲碟裡「Shortcuts」資料夾的 <code>嗶一筆.txt</code>。記過的不會重複，所以檔案不用清。</p><p><button class="main" data-pick="bring">選收件匣檔案</button></p>

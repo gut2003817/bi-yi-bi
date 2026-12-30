@@ -1,5 +1,5 @@
 // 帳本操作：全部是純函式。示範網頁（localStorage）和 Google 試算表後端共用同一份。
-import { parse, mask, clean } from './parse.js';
+import { parse, mask, clean, appName } from './parse.js';
 import { suggest, learn, shop, sameShop, ruleKey, CATS } from './classify.js';
 import { readInvoices, readInbox, pairInvoices, maybeSame, guessOf, kindOf, invOf, tidyItems } from './invoice.js';
 import { splitNotices, sourceOf, pastedAt } from './paste.js';
@@ -33,7 +33,9 @@ const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, .
 // how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
 export function ingest(state, msg, now, how = {}) {
   const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
-  let app = clean(msg.app).slice(0, 20) || '未知來源';
+  // 沒有 App 名稱時，從通知內容認是哪家銀行或支付
+  const from = sourceOf(clean(`${msg.title || ''} ${msg.body || ''}`));
+  let app = appName(msg.app).slice(0, 20) || (from === '貼上' ? '付款通知' : from);
   const p = parse({ ...msg, at });
   if (!p.ok) return { state: SKIP(state, at, app, p.why), result: 'skipped', why: p.why };
   // 銀行也會用 LINE 官方帳號通知。來源要記成銀行，才能和 LINE Pay 那則併在一起

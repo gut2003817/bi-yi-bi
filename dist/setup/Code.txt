@@ -182,6 +182,9 @@ function timeOf(text, received) {
   return received - t < 7 * 24 * HOUR && t - received < HOUR / 6 ? t : received;
 }
 
+// iOS 27 的通知自動化常常拿不到 App 名稱，只有套件識別碼（例如 jp.naver.line）
+const appName = (v) => { const s = clean(v); return /naver\.line/i.test(s) ? 'LINE' : /^[\w-]+(?:\.[\w-]+){2,}$/.test(s) ? '' : s; };
+
 const skip = (why) => ({ ok: false, why });
 
 function parse(msg) {
@@ -197,7 +200,7 @@ function parse(msg) {
   }
   if (!body && !title) return skip('空白通知');
   // LINE 是聊天軟體：只收錢包與銀行官方帳號，朋友傳來的訊息一律不看也不存
-  if (/^line$/i.test(clean(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
+  if (/^line$/i.test(appName(msg.app)) && !/LINE\s*(?:錢包|Pay|Wallet)|銀行|支付|商銀/i.test(title)) return skip('LINE 聊天訊息');
   if (/貨到付款|欠我|你欠|幫我付|記得付/.test(text)) return skip('還沒付款');
   const plain = text.replace(ADVICE, ' ');
   if (OTP.test(plain) || (OTP.test(text) && LONE_CODE.test(text))) return skip('驗證碼');
@@ -529,7 +532,9 @@ const SKIP = (state, at, app, why) => ({ ...state, skipped: [{ at, app, why }, .
 // how.pasted：使用者自己貼的舊通知。時間可以比較久以前，但沒寫時間的不能拿時間相近來合併
 function ingest(state, msg, now, how = {}) {
   const at = Number(msg.at) > 0 && (how.pasted || Math.abs(Number(msg.at) - now) < 30 * 864e5) ? Number(msg.at) : now;
-  let app = clean(msg.app).slice(0, 20) || '未知來源';
+  // 沒有 App 名稱時，從通知內容認是哪家銀行或支付
+  const from = sourceOf(clean(`${msg.title || ''} ${msg.body || ''}`));
+  let app = appName(msg.app).slice(0, 20) || (from === '貼上' ? '付款通知' : from);
   const p = parse({ ...msg, at });
   if (!p.ok) return { state: SKIP(state, at, app, p.why), result: 'skipped', why: p.why };
   // 銀行也會用 LINE 官方帳號通知。來源要記成銀行，才能和 LINE Pay 那則併在一起
