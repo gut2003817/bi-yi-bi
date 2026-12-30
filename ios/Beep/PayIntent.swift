@@ -15,8 +15,8 @@ struct ReceiveNotice: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("收下 \(\.$app) 的通知：\(\.$heading) \(\.$message)") { \.$date } }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let v = Inbox.receive(Notice(app: app ?? "", title: heading ?? "", body: message, at: (date ?? .now).timeIntervalSince1970 * 1000))
-        return .result(value: v.said)
+        let said = await Inbox.receive(Notice(app: app ?? "", title: heading ?? "", body: message, at: (date ?? .now).timeIntervalSince1970 * 1000))
+        return .result(value: said)
     }
 }
 
@@ -34,7 +34,7 @@ struct ReceiveApplePay: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("收下 \(\.$merchant) 的 \(\.$amount)") { \.$card } }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let v = Inbox.receive(Notice(app: "錢包", merchant: merchant ?? "", amount: amount, card: card ?? "", at: Date.now.timeIntervalSince1970 * 1000))
-        return .result(value: v.said)
+        let said = await Inbox.receive(Notice(app: "錢包", merchant: merchant ?? "", amount: amount, card: card ?? "", at: Date.now.timeIntervalSince1970 * 1000))
+        return .result(value: said)
     }
 }

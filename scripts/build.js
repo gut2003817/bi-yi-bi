@@ -17,7 +17,23 @@ if (/<\/script/i.test(core + app)) throw new Error('程式裡不能有 script �
 out('index.html', page);
 out('setup/Code.txt', `// 嗶一筆 後端，MIT 授權\n${base}\n${read('gas/server.js')}`);
 out('setup/Index.txt', page);
-// iPhone App 用同一個頁面。拿掉外部字型，App 不需要連網；core.js 給背景判斷通知用
-const web = new URL('../ios/Beep/Web/', import.meta.url); fs.mkdirSync(web, { recursive: true });
-fs.writeFileSync(new URL('index.html', web), page.replace(/<link href="https:\/\/fonts[^>]*>\n/, ''));
-fs.writeFileSync(new URL('core.js', web), `${base}\nfunction beepRead(text) { const p = parse(JSON.parse(text)); return JSON.stringify(p.ok ? { ok: true, amount: p.amount, merchant: p.merchant } : { ok: false, why: p.why }); }\n`);
+// iPhone App 的畫面是 SwiftUI。core.js 是同一份判斷，加上每一頁要顯示什麼。
+// 進出都用 JSON 文字，Swift 那邊才不用碰 JavaScript 的物件
+const web = new URL('../ios/Beep/Core/', import.meta.url); fs.mkdirSync(web, { recursive: true });
+const native = `${core}\nvar beep;\n{\n${plain('core/screens.js')}
+let b = openBook('');
+const J = (v) => JSON.stringify(v === undefined ? null : v), P = (t) => (t ? JSON.parse(t) : {});
+beep = {
+  open: (t) => { b = openBook(t); return b.ok; },
+  text: () => b.text(),
+  waiting: () => b.waiting(),
+  screen: (n, q, now) => J(b.screen(n, P(q), now)),
+  file: (n, q, now) => J(b.file(n, P(q), now)),
+  // 復原要用的資料對 Swift 來說只是一段文字，收著、需要時原樣交回來
+  act: (n, t, now) => { const a = P(t); if (typeof a.list === 'string') a.list = P(a.list); const r = b.act(n, a, now); if (r.undo) r.undo = J(r.undo); return J(r); },
+  read: (t) => { const p = parse(P(t)); return J(p.ok ? { ok: true, amount: p.amount, merchant: p.merchant } : { ok: false, why: p.why }); },
+};
+}
+`;
+new Function(native);
+fs.writeFileSync(new URL('core.js', web), native);

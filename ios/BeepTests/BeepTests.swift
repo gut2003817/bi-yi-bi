@@ -1,11 +1,13 @@
-import WebKit
+import SwiftUI
 import XCTest
 @testable import Beep
 
 /// 在真的 iOS 模擬器裡跑。直接呼叫捷徑會呼叫的動作，再看帳本收到什麼
 final class BeepTests: XCTestCase {
-    override func setUp() { Inbox.done(Inbox.waiting().map(\.id)); try? FileManager.default.removeItem(at: Inbox.home.appending(path: "book.json")) }
+    override func setUp() { Core.shared.act("wipe") }
+    private var home: Home { Core.shared.screen("home")! }
 
+    @discardableResult
     private func send(_ app: String, _ title: String, _ body: String) async throws -> String? {
         let i = ReceiveNotice(); i.app = app; i.heading = title; i.message = body
         return try await i.perform().value
@@ -13,57 +15,61 @@ final class BeepTests: XCTestCase {
 
     func test捷徑動作收得到付款() async throws {
         let said = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡")
-        XCTAssertEqual(said, "路易莎咖啡 $350")
-        XCTAssertEqual(Inbox.waiting().compactMap(\.notice).count, 1)
+        XCTAssertEqual(said, "路易莎咖啡 $350"); XCTAssertEqual(home.waiting, 1); XCTAssertEqual(home.cards.first?.cat, "咖啡飲料")
     }
-
     func test驗證碼不會寫進手機() async throws {
         let said = try await send("示範銀行", "安全通知", "您的驗證碼為 482913，請勿告訴別人")
-        XCTAssertEqual(said, "沒有記：驗證碼")
-        let all = try FileManager.default.contentsOfDirectory(at: Inbox.home.appending(path: "inbox"), includingPropertiesForKeys: nil).map { try String(contentsOf: $0, encoding: .utf8) }.joined()
-        XCTAssertFalse(all.contains("482913")); XCTAssertTrue(all.contains("驗證碼"))
+        XCTAssertEqual(said, "沒有記：驗證碼"); XCTAssertEqual(home.waiting, 0)
+        XCTAssertFalse(try String(contentsOf: Inbox.bookFile, encoding: .utf8).contains("482913"))
     }
-
+    func test嗶一筆自己的通知不會再記一次() async throws {
+        try await send("嗶一筆", Ask.title, "路易莎咖啡 $350，咖啡飲料\n長按就能直接記錄"); XCTAssertEqual(home.waiting, 0)
+        try await send("", "", "\(Ask.title)\n路易莎咖啡 NT$350"); XCTAssertEqual(home.waiting, 0)
+    }
     func test測試通知會回報通了_也進待記錄() async throws {
         UserDefaults.standard.removeObject(forKey: "passed")
-        _ = try await send("", "消費通知", "消費 NT$1，商店:嗶一筆測試")
-        XCTAssertGreaterThan(UserDefaults.standard.double(forKey: "passed"), 0); XCTAssertEqual(Inbox.waiting().compactMap(\.notice).count, 1)
+        try await send("", "消費通知", "消費 NT$1，商店:嗶一筆測試")
+        XCTAssertGreaterThan(UserDefaults.standard.double(forKey: "passed"), 0); XCTAssertEqual(home.waiting, 1)
     }
-
+    func test通知上的按鈕_記錄_寫備註_略過_選分類() async throws {
+        for (i, shop) in ["路易莎咖啡", "全聯", "麥當勞"].enumerated() { try await send("示範銀行", "消費通知", "消費新臺幣\(100 + i)元，商店:\(shop)") }
+        try await send("示範銀行", "消費通知", "消費新臺幣99元，商店:阿土伯")
+        let id = Dictionary(uniqueKeysWithValues: home.cards.map { ($0.shop, $0.id) })
+        await Ask.answer("rec", id: id["路易莎咖啡"]!, note: nil); await Ask.answer("note", id: id["全聯"]!, note: "跟小美買"); await Ask.answer("skip", id: id["麥當勞"]!, note: nil); await Ask.answer("cat:餐飲", id: id["阿土伯"]!, note: nil)
+        XCTAssertEqual(home.waiting, 0); XCTAssertEqual(home.lines.count, 3); XCTAssertTrue(home.lines.contains { $0.sub.contains("跟小美買") })
+    }
     func testApplePay交易() async throws {
         let i = ReceiveApplePay(); i.merchant = "全聯福利中心"; i.amount = "NT$286"; i.card = "示範卡"
-        let said = try await i.perform().value
-        XCTAssertEqual(said, "全聯福利中心 $286")
+        let said = try await i.perform().value; XCTAssertEqual(said, "全聯福利中心 $286")
     }
-
     func test同時來二十則都留著() async throws {
         try await withThrowingTaskGroup(of: Void.self) { g in
             for n in 1...20 { g.addTask { let i = ReceiveNotice(); i.app = "示範銀行"; i.heading = "消費通知"; i.message = "消費 \(n * 10) 元，商店:店\(n)"; _ = try await i.perform() } }
             try await g.waitForAll()
         }
-        XCTAssertEqual(Inbox.waiting().compactMap(\.notice).count, 20)
+        XCTAssertEqual(home.waiting, 20); Core.shared.reopen(); XCTAssertEqual(home.waiting, 20)
     }
-
-    @MainActor func test打開後進待記錄_記下去_重開還在() async throws {
-        _ = try await send("LINE", "LINE錢包", "LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫")
-        _ = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣35元，商店:連加*統一超商-天鑫")
-        _ = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣520元，商店:小日子")
-        let a = Bridge(), w = a.make(); w.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        try await wait(w, "document.querySelectorAll('.todo').length===2")          // 前兩則是同一筆，併起來
-        try await wait(w, "document.querySelector('.ent.gray>b')?.textContent==='$35'||document.querySelector('.ent.gray>b')?.textContent==='$520'")
-        XCTAssertTrue(Inbox.waiting().isEmpty, "收進帳本後收件匣要清空")
-        _ = try await w.evaluateJavaScript("[...document.querySelectorAll('.todo')].find(x=>x.textContent.includes('統一超商')).querySelector('[data-rec]').click()")
-        try await wait(w, "document.querySelectorAll('.todo').length===1&&document.querySelectorAll('.ent:not(.gray)').length===1")
-        // App 開著的時候又來一則
-        _ = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣88元，商店:統一超商-天鑫")
-        try await wait(w, "document.querySelectorAll('.todo').length===2&&[...document.querySelectorAll('.todo')].some(x=>x.textContent.includes('$88')&&x.querySelector('select').value==='超商'&&x.textContent.includes('你上次這樣歸'))")
-        let b = Bridge(), w2 = b.make(); w2.frame = w.frame
-        try await wait(w2, "document.querySelectorAll('.todo').length===2&&document.querySelectorAll('.ent:not(.gray)').length===1")
+    func test舊帳本打得開_壞掉的會留一份() throws {
+        // 網頁版存下來的樣子
+        let row = #"{"id":"a1","hash":"a1","at":1798600000000,"status":"done","type":"spend","amount":85,"cur":"TWD","merchant":"天鑫","cat":"超商","how":"","why":"","card":"","apps":["手動"],"claim":false,"note":"","raw":"","flag":"","b":1,"f":{}}"#
+        try #"{"v":1,"rows":[\#(row)],"learned":{"天鑫":{"超商":2}},"skipped":[],"budgets":{},"rules":{},"ignore":{},"clk":{},"wiped":0,"hi":1}"#.write(to: Inbox.bookFile, atomically: true, encoding: .utf8)
+        Core.shared.reopen(); let h: Hint = Core.shared.screen("add", ["name": "天鑫"])!; XCTAssertEqual(h.cat, "超商")
+        let c: Count = Core.shared.screen("data")!; XCTAssertEqual(c.count, 1)
+        try "{壞掉".write(to: Inbox.bookFile, atomically: true, encoding: .utf8); Core.shared.reopen(); XCTAssertEqual(home.waiting, 0)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: Inbox.home.path).filter { $0.hasPrefix("book-") }; XCTAssertFalse(kept.isEmpty)
+        for k in kept { try FileManager.default.removeItem(at: Inbox.home.appending(path: k)) }
     }
-
-    @MainActor private func wait(_ w: WKWebView, _ js: String, line: UInt = #line) async throws {
-        for _ in 0..<900 { if (try? await w.evaluateJavaScript("!!(\(js))")) as? Bool == true { return }; try await Task.sleep(for: .milliseconds(100)) }
-        let seen = try? await w.evaluateJavaScript("document.body.innerText.slice(0,600)")
-        XCTFail("等不到：\(js)\n畫面：\(seen ?? "")", line: line)
+    func test每一頁都讀得出來() throws {
+        Sample.fill()
+        let c = Core.shared
+        XCTAssertNotNil(c.screen("spend") as Spend?); XCTAssertNotNil(c.screen("list") as Listing?); XCTAssertNotNil(c.screen("fixed") as Fixed?); XCTAssertNotNil(c.screen("rules") as Rules?); XCTAssertNotNil(c.screen("phone") as Phone?); XCTAssertNotNil(c.screen("budgets") as Budgets?); XCTAssertNotNil(c.screen("data") as Count?)
+        XCTAssertNotNil(c.screen("row", ["id": home.cards[0].id]) as Entry?); XCTAssertNotNil(c.screen("bill", ["text": ""]) as Bill?)
+        let b: Bill? = c.screen("bill", ["text": "12/03　統一超商　85\n12/04　全聯　120"]); XCTAssertEqual(b?.result?.billOnly.count, 2)
+        XCTAssertNotNil(c.file("csv")); XCTAssertNotNil(c.file("backup")); XCTAssertNotNil(c.file("rules"))
+    }
+    @MainActor func test記錄之後可以復原() {
+        Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
+        let s = Store(); s.record(s.home!.cards[0]); XCTAssertEqual(s.home?.waiting, 0)
+        s.undo(s.toast!.undo!); XCTAssertEqual(s.home?.waiting, 1)
     }
 }
