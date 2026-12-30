@@ -6,7 +6,7 @@ const plain = (f) => { if (/^import .*\bas\b/m.test(read(f))) throw new Error(`$
 const strip = (f) => read(f).replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const join = (...f) => f.map((x) => plain(`core/${x}.js`)).join('\n');
 // 後端只需要記帳本身，統計、對帳、同步都在瀏覽器算
-const base = join('time', 'parse', 'classify', 'paste', 'ledger'), core = base + '\n' + join('insight', 'recurring', 'reconcile', 'sync');
+const base = join('time', 'parse', 'classify', 'paste', 'invoice', 'ledger'), core = base + '\n' + join('insight', 'items', 'recurring', 'reconcile', 'sync');
 const app = ['web/cloud.js', 'web/demo.js', 'web/app.js'].map(plain).join('\n');
 // 有同名宣告或語法錯誤就在這裡停下，不要等使用者打開才發現
 new Function(core); new Function(`${base}\n${read('gas/server.js')}`); new Function(`${core}\n{${app}}`);
@@ -17,3 +17,7 @@ if (/<\/script/i.test(core + app)) throw new Error('程式裡不能有 script �
 out('index.html', page);
 out('setup/Code.txt', `// 嗶一筆 後端，MIT 授權\n${base}\n${read('gas/server.js')}`);
 out('setup/Index.txt', page);
+// iPhone App 用同一個頁面。拿掉外部字型，App 不需要連網；core.js 給背景判斷通知用
+const web = new URL('../ios/Beep/Web/', import.meta.url); fs.mkdirSync(web, { recursive: true });
+fs.writeFileSync(new URL('index.html', web), page.replace(/<link href="https:\/\/fonts[^>]*>\n/, ''));
+fs.writeFileSync(new URL('core.js', web), `${base}\nfunction beepRead(text) { const p = parse(JSON.parse(text)); return JSON.stringify(p.ok ? { ok: true, amount: p.amount, merchant: p.merchant } : { ok: false, why: p.why }); }\n`);

@@ -1,0 +1,36 @@
+name: iPhone App
+on:
+  push:
+    paths: ['ios/**', 'core/**', 'web/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 選一台模擬器
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | tail -5
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];r=sorted([k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])],key=lambda k:[int(x) for x in k.split('iOS-')[1].split('-')])[-1];print([x['udid'] for x in d[r] if 'iPhone' in x['name']][0])")
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: 編譯並在模擬器測試
+        run: |
+          set -o pipefail
+          xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed" 
+      - name: 真機版也編得過
+        run: xcodebuild build -quiet -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build2 CODE_SIGNING_ALLOWED=NO
+      - name: 截圖
+        run: |
+          xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
+          xcrun simctl launch "$SIM" com.gut2003817.beep -sample
+          sleep 12
+          xcrun simctl io "$SIM" screenshot shot.png
+          sips -Z 1100 -s format jpeg -s formatOptions 55 shot.png --out shot.jpg >/dev/null
+          echo "SHOT $(base64 -i shot.jpg | tr -d '\n')"

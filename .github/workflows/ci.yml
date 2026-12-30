@@ -14,4 +14,4 @@ jobs:
       - run: npm run eval
       - run: npm run review
       - name: dist 和原始碼一致
-        run: npm run build && git diff --exit-code dist
+        run: npm run build && git diff --exit-code dist ios

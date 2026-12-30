@@ -158,5 +158,5 @@ test('預算：只收現有分類和合理數字，填 0 是拿掉', () => {
 });
 test('CSV：防公式、引號與逗號、中文開頭標記、自己負擔的金額', () => {
   const x = L.csv([have({ merchant: '=HYPERLINK("http://x","a")', note: '甲,乙\n丙', split: { people: [{ name: '+小安', paid: false }] } }), have({ merchant: '@cmd', note: '-1+1', claim: true })]);
-  const [h, a, b] = x.split('\r\n'); A.equal(h[0], '\ufeff'); A.match(a, /"'=HYPERLINK\(""http:\/\/x"",""a""\)"/); A.match(a, /,100,50,,'\+小安未還,"甲,乙 丙"$/); A.match(b, /'@cmd.*,100,0,是,,'-1\+1$/);
+  const [h, a, b] = x.split('\r\n'); A.equal(h[0], '\ufeff'); A.match(a, /"'=HYPERLINK\(""http:\/\/x"",""a""\)"/); A.match(a, /,100,50,,'\+小安未還,"甲,乙 丙",,$/); A.match(b, /'@cmd.*,100,0,是,,'-1\+1,,$/);
 });

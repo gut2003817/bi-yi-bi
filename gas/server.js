@@ -32,7 +32,7 @@ function resetKey() {
 // 不加的話「=1+1」會變公式、「1-2」會變日期、卡號「0012」會變成 12，編號「12e5」會變成數字
 const quote = (v) => (typeof v === 'string' && v !== '' ? "'" + v : v);
 // 分帳等新資料放進最後的「內部」欄，不加新欄位。舊試算表和使用者自己加在右邊的欄位都不受影響
-const toRow = (r) => [r.id, new Date(r.at), r.status, r.type, r.amount, r.cur, r.merchant, r.cat, r.card, r.apps.join('、'), r.claim, r.note, r.flag, r.raw, JSON.stringify({ hash: r.hash, how: r.how, why: r.why, ...(r.split ? { split: r.split } : {}), ...(r.noTime ? { noTime: true } : {}) })].map(quote);
+const toRow = (r) => [r.id, new Date(r.at), r.status, r.type, r.amount, r.cur, r.merchant, r.cat, r.card, r.apps.join('、'), r.claim, r.note, r.flag, r.raw, JSON.stringify({ hash: r.hash, how: r.how, why: r.why, ...(r.split ? { split: r.split } : {}), ...(r.noTime ? { noTime: true } : {}), ...(r.inv ? { inv: r.inv } : {}), ...(r.items ? { items: r.items } : {}), ...(r.voided ? { voided: true } : {}) })].map(quote);
 // 試算表可以手動改，所以每一格都當成不可信的輸入來讀
 function fromRow(v) {
   let x = {};
@@ -42,8 +42,8 @@ function fromRow(v) {
   const okState = ['pending', 'done', 'dropped'].includes(v[2]), okType = ['spend', 'refund', 'transfer', 'income'].includes(v[3]);
   const amount = typeof v[4] === 'number' ? v[4] : Number(text(v[4]).replace(/[^\d.-]/g, ''));
   const broken = !okTime || !okState || !okType || !(amount >= 0);
-  const split = tidySplit(x.split);
-  return { id: text(v[0]), at: okTime ? at : Date.now(), status: broken ? 'pending' : v[2], type: okType ? v[3] : 'spend', amount: amount >= 0 ? amount : 0, cur: text(v[5]) || 'TWD', merchant: text(v[6]), cat: text(v[7]), card: text(v[8]), apps: text(v[9]).split('、').filter(Boolean), claim: v[10] === true, note: text(v[11]), flag: broken ? '試算表裡這一列被改過，讀不懂，請再確認一次' : text(v[12]), raw: text(v[13]), hash: text(x.hash || v[0]), how: text(x.how) || 'none', why: text(x.why), ...(split ? { split } : {}), ...(x.noTime === true ? { noTime: true } : {}) };
+  const split = tidySplit(x.split), inv = invOf(x.inv), items = tidyItems(x.items);
+  return { id: text(v[0]), at: okTime ? at : Date.now(), status: broken ? 'pending' : v[2], type: okType ? v[3] : 'spend', amount: amount >= 0 ? amount : 0, cur: text(v[5]) || 'TWD', merchant: text(v[6]), cat: text(v[7]), card: text(v[8]), apps: text(v[9]).split('、').filter(Boolean), claim: v[10] === true, note: text(v[11]), flag: broken ? '試算表裡這一列被改過，讀不懂，請再確認一次' : text(v[12]), raw: text(v[13]), hash: text(x.hash || v[0]), how: text(x.how) || 'none', why: text(x.why), ...(split ? { split } : {}), ...(x.noTime === true ? { noTime: true } : {}), ...(inv ? { inv } : {}), ...(items ? { items } : {}), ...(x.voided === true ? { voided: true } : {}) };
 }
 function sheet(name) {
   const s = book().getSheetByName(name);

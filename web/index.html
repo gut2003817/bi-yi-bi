@@ -12,33 +12,32 @@
 </head>
 <body>
 <header>
-  <div class="w">
-    <div class="top">
-      <h1>嗶一筆</h1>
-      <div class="seg" id="modes" role="group" aria-label="看哪一本帳"><button data-mode="mine">我的帳本</button><button data-mode="demo">看示範</button></div>
-    </div>
-    <div class="deck" id="deck">
-      <div class="say"><p id="lead">付完錢打兩格就好，其他先幫你猜。</p><p id="count" aria-live="polite"></p></div>
-      <form class="reader" id="reader" autocomplete="off">
-        <svg viewBox="0 0 60 70" aria-hidden="true"><path d="M14 22q10 13 0 26M26 15q16 20 0 40M38 8q23 27 0 54" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>
-        <div id="typing">
-          <label class="big"><span>NT$</span><input id="qa" inputmode="decimal" placeholder="0" aria-label="金額" maxlength="11"></label>
-          <label class="where"><span class="vh">哪一家</span><input id="qm" maxlength="30" placeholder="哪一家，可以先空著" enterkeyhint="done"></label>
-          <div class="quick" id="usual"></div>
-        </div>
-        <label id="pasting" hidden><span>貼上付款通知，一次多則也可以</span><textarea id="qp" rows="4" placeholder="12/24 12:10 您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡"></textarea></label>
-        <p id="qe" role="alert"></p>
-        <div class="acts"><button class="go" id="go">嗶，記一筆</button><button type="button" id="swap">改用貼上</button></div>
-      </form>
-    </div>
+  <div class="w top">
+    <h1>嗶一筆</h1>
+    <div class="seg" id="modes" role="group" aria-label="看哪一本帳"><button data-mode="mine">我的帳本</button><button data-mode="demo">看示範</button></div>
   </div>
 </header>
-<nav aria-label="頁面"><div class="w"><button data-tab="wait">記帳<b id="badge"></b></button><button data-tab="spend">花費</button><button data-tab="list">明細</button><button data-tab="fixed">固定</button><button data-tab="more">更多</button></div></nav>
-<p id="demo" class="w" hidden><span>示範帳本。店家和金額都是虛構的，怎麼按都不會動到你的帳。</span><button data-mode="mine">回我的帳本</button></p>
-<main class="w" id="main"></main>
+<nav aria-label="頁面"><div class="w"><button data-tab="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>帳本<b id="badge"></b></button><button data-tab="spend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>花費</button><button class="plus" id="plus" data-add aria-label="自己記一筆"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button data-tab="fixed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></svg>固定</button><button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>更多</button></div></nav>
+<p id="demo" class="w" hidden><span>示範帳本，店家和金額都是虛構的。</span><button data-mode="mine">回我的帳本</button></p>
+<div class="w" id="stage"><main id="main"></main><section id="sheet" aria-label="待記錄" hidden></section></div>
 <footer class="w"><button data-go="data" id="where"></button></footer>
+<dialog id="adder" aria-label="自己記一筆">
+  <form class="reader" id="reader" autocomplete="off">
+    <svg viewBox="0 0 60 70" aria-hidden="true"><path d="M14 22q10 13 0 26M26 15q16 20 0 40M38 8q23 27 0 54" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>
+    <div id="typing">
+      <label class="big"><span>NT$</span><input id="qa" inputmode="decimal" placeholder="0" aria-label="金額" maxlength="11"></label>
+      <label class="where"><span class="vh">哪一家</span><input id="qm" maxlength="30" placeholder="哪一家，可以先空著" enterkeyhint="done"></label>
+      <div class="quick" id="usual"></div>
+      <div><p id="qwhy" class="soft"></p><div class="chips" id="qcat"></div></div>
+    </div>
+    <label id="pasting" hidden><span>貼上付款通知、載具發票或收件匣，會自己分辨</span><textarea id="qp" rows="5" placeholder="12/24 12:10 您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡"></textarea></label>
+    <p id="qe" role="alert"></p>
+    <div class="acts"><button class="go" id="go">嗶，記下來</button></div>
+    <div class="acts sub"><button type="button" id="swap">改用貼上</button><button type="button" id="fromfile" data-pick="bring" hidden>選檔案</button><button type="button" data-closeadd>關閉</button></div>
+  </form>
+</dialog>
 <div id="toast" role="status" hidden></div>
-<dialog id="dlg"></dialog>
+<dialog id="dlg" tabindex="-1"></dialog>
 <input type="file" id="file" hidden>
 <script>
 /*CORE*/

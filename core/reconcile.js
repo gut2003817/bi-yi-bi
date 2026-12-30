@@ -1,7 +1,7 @@
 // 跟帳單對帳。第一步把貼上的表格變成一行一筆，第二步和帳本比對。
 import { clean, mask } from './parse.js';
-import { sameShop, hash } from './ledger.js';
-import { shop } from './classify.js';
+import { hash } from './ledger.js';
+import { shop, sameShop } from './classify.js';
 import { DAY, dateAt, tw, dayOf } from './time.js';
 
 function splitCsv(text, sep) {

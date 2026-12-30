@@ -1,6 +1,7 @@
 // 帳本操作：全部是純函式。示範網頁（localStorage）和 Google 試算表後端共用同一份。
 import { parse, mask, clean } from './parse.js';
-import { suggest, learn, shop, ruleKey, CATS } from './classify.js';
+import { suggest, learn, shop, sameShop, ruleKey, CATS } from './classify.js';
+import { readInvoices, readInbox, pairInvoices, maybeSame, guessOf, kindOf, invOf, tidyItems } from './invoice.js';
 import { splitNotices, sourceOf, pastedAt } from './paste.js';
 import { stampOf, fromTw } from './time.js';
 
@@ -8,7 +9,6 @@ import { stampOf, fromTw } from './time.js';
 export const empty = () => ({ v: 1, rows: [], learned: {}, skipped: [], budgets: {}, rules: {}, ignore: {} });
 const MIN = 6e4;
 export const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
-export const sameShop = (a, b) => { const x = shop(a), y = shop(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) > 1 && (x.includes(y) || y.includes(x)))); };
 const isWallet = (app) => /^LINE$|^LINE Pay$|錢包|支付|悠遊付|一卡通|全盈|\bpay\b|px ?pay|wallet|icash|ipass/i.test(app);
 
 // 同一次付款常同時收到「行動支付」和「銀行」兩則通知，要併成一筆。
@@ -41,6 +41,8 @@ export function ingest(state, msg, now, how = {}) {
   const same = hash([app, clean(msg.title), clean(msg.body), msg.amount || '', msg.merchant || ''].join('|')) + hash(String(p.amount) + app);
   // 內容一字不差：十秒內是重送，只算一次；超過十秒可能真的又買一次，所以照記並提醒
   const ago = state.rows.flatMap((r) => r.hash.split(' ')).filter((x) => x.split('.')[0] === same).map((x) => Math.abs(parseInt(x.split('.')[1], 36) - at));
+  // 收件匣會整份重複匯入。讀不到時間的那幾則只能靠內容認，不然每次都多一筆
+  if (how.once && !how.timed && ago.length) return { state, result: 'repeat' };
   if (ago.some((x) => x <= 1e4) && !(how.pasted && !how.timed)) return { state, result: 'repeat' };
   const h = `${same}.${at.toString(36)}`;
   const t = how.pasted && !how.timed ? null : twin(state.rows, p, app);
@@ -136,8 +138,8 @@ export function resuggest(state, before) {
   let hit = false;
   const rows = state.rows.map((r) => {
     if (r.status !== 'pending' || (r.type !== 'spend' && r.type !== 'refund')) return r;
-    if (suggest(r.merchant, before.learned, before.rules).cat !== r.cat) return r;
-    const s = suggest(r.merchant, state.learned, state.rules);
+    if (guessOf(r.merchant, before.learned, before.rules, r.items).cat !== r.cat) return r;
+    const s = guessOf(r.merchant, state.learned, state.rules, r.items);
     if (s.cat === r.cat && s.how === r.how && s.why === r.why) return r;
     hit = true;
     return { ...r, cat: s.cat, how: s.how, why: s.why };
@@ -182,8 +184,8 @@ export function tsv(rows) {
 export function csv(rows) {
   const q = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`}${p.paid ? '已還' : '未還'}`).join('、') : '');
-  const text = [2, 3, 8, 9];
-  return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
+  const text = [2, 3, 8, 9, 11];
+  return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註', '發票號碼', '買了什麼'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note, r.inv || '', (r.items || []).map(([n, v]) => `${n} ${v}`).join('、')])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
 }
 
 // 貼上一大段文字，逐則處理。每一則的結果都要回報，不能默默丟掉
@@ -198,6 +200,74 @@ export function pasteAll(state, text, now) {
     log.push({ result: r.result, why: r.why || '', id: r.id || '', amount: row ? row.amount : 0, merchant: row ? row.merchant : '' });
   }
   return { state: s, log };
+}
+// 載具發票。編號就是發票號碼，同一份匯入幾次都不會重複
+export function addInvoices(state, text, now) {
+  const { list, bad } = readInvoices(text), log = { kind: 'invoice', read: list.length, bad, added: 0, paired: 0, known: 0, voided: 0, full: 0 };
+  const byInv = new Map(state.rows.filter((r) => r.inv).map((r) => [r.inv, r])), change = new Map(), fresh = [];
+  const news = [];
+  for (const o of list) {
+    const r = byInv.get(o.inv);
+    if (o.void) {
+      // 之前記過、後來作廢的，要拿回來請使用者決定。只問一次
+      if (r && r.status !== 'dropped' && !r.voided) { change.set(r.id, { ...r, status: 'pending', voided: true, flag: '這張發票後來作廢了，退掉的話就按不用記' }); log.voided++; }
+      continue;
+    }
+    if (r) { log.known++; if (!r.items && o.items) change.set(r.id, { ...r, items: o.items }); continue; }
+    if (o.amount > 0 && o.at <= now + 864e5) news.push(o);
+  }
+  const got = pairInvoices(news, state.rows);
+  let room = MAX_PENDING - state.rows.filter((r) => r.status === 'pending').length;
+  news.forEach((o, i) => {
+    const extra = { inv: o.inv, ...(o.items ? { items: o.items } : {}) }, r = got.get(i);
+    if (r) {
+      const named = r.status === 'pending' && !shop(r.merchant) ? { merchant: o.name } : {}, s = named.merchant ? guessOf(o.name, state.learned, state.rules, o.items) : null;
+      change.set(r.id, { ...r, ...extra, ...named, ...(s && !r.cat ? { cat: s.cat, how: s.how, why: s.why } : {}) });
+      log.paired++; return;
+    }
+    if (room <= 0) { log.full++; return; }
+    room--; log.added++;
+    const s = guessOf(o.name, state.learned, state.rules, o.items), id = 'i' + o.inv.toLowerCase();
+    const row = { id, hash: id, at: o.at, status: 'pending', type: 'spend', amount: o.amount, cur: 'TWD', merchant: o.name, cat: s.cat, how: s.how, why: s.why, card: '', apps: ['載具發票'], claim: false, note: '', raw: '', flag: '', noTime: true, ...extra };
+    fresh.push(maybeSame(state.rows, row).length ? { ...row, flag: '附近有金額很像的一筆，可能是同一筆' } : row);
+  });
+  if (!change.size && !fresh.length) return { state, ...log };
+  return { state: { ...state, rows: [...fresh.reverse(), ...state.rows.map((r) => change.get(r.id) || r)] }, ...log };
+}
+// iPhone 收件匣。整個檔案每次都從頭讀，記過的靠時間和內容認出來
+export function addInbox(state, text, now) {
+  const log = { kind: 'inbox', read: 0, added: 0, merged: 0, repeat: 0, skipped: 0, full: 0 };
+  let s = state;
+  for (const m of readInbox(text, now)) {
+    log.read++;
+    const r = ingest(s, { app: m.app, title: m.title, body: m.body, at: m.at || now }, now, { pasted: true, dated: m.at > 0, timed: m.timed, once: true });
+    s = r.state; log[r.result]++;
+  }
+  return { state: s, ...log };
+}
+export function bringIn(state, text, now) {
+  const kind = kindOf(text);
+  return kind === 'invoice' ? addInvoices(state, text, now) : kind === 'inbox' ? addInbox(state, text, now) : { ...pasteAll(state, text, now), kind };
+}
+// 一家店一次確認。只收還在待確認、有金額的，其他的留著讓人自己看
+export function batch(state, ids, cat) {
+  if (!CATS.includes(cat)) return { state, error: '先選一個分類' };
+  let s = state, n = 0;
+  for (const id of Array.isArray(ids) ? ids.slice(0, MAX_PENDING) : []) {
+    const r = s.rows.find((x) => x.id === id);
+    if (!r || r.status !== 'pending' || !(r.amount > 0)) continue;
+    const next = confirm(s, id, { cat }); if (next.error) continue;
+    s = next.state; n++;
+  }
+  return n ? { state: s, n } : { state, error: '這幾筆已經處理過了' };
+}
+// 使用者說是同一筆：留下 into，把發票和品項搬過去，另一筆收掉。金額照付款那筆，因為那才是真的付出去的
+export function join(state, id, into) {
+  const a = state.rows.find((x) => x.id === id), b = state.rows.find((x) => x.id === into);
+  if (!a || !b || a === b || (a.inv && b.inv) || a.status === 'dropped' || b.status === 'dropped') return { state, error: '這兩筆沒辦法合併' };
+  const pay = a.inv ? b : a, card = b.card || a.card, items = b.items || a.items;
+  const row = { ...b, inv: b.inv || a.inv, ...(items ? { items } : {}), amount: pay.amount, at: pay.at, ...(pay.noTime ? {} : { noTime: false }), merchant: b.merchant || a.merchant, card, apps: [...new Set([...b.apps, ...a.apps])].slice(0, 4), flag: b.status === 'pending' ? '' : b.flag };
+  return { state: put(put(state, { ...a, status: 'dropped', raw: '' }), row) };
 }
 // 對帳補進來的。編號由帳單內容算出，同一份帳單貼兩次、在兩台裝置各貼一次，都不會重複
 export function addLines(state, lines, now) {
@@ -262,6 +332,9 @@ export function apply(state, op, a, now) {
   if (op === 'drop') return drop(state, a.id);
   if (op === 'add') return addManual(state, a.patch || {}, now);
   if (op === 'paste') return pasteAll(state, a.text, now);
+  if (op === 'bring') return bringIn(state, a.text, now);
+  if (op === 'batch') return batch(state, a.ids, a.cat);
+  if (op === 'join') return join(state, a.id, a.into);
   if (op === 'lines') return addLines(state, a.lines, now);
   if (op === 'fix') {
     // 金額和帳單不同：改成帳單的數字，但仍然要使用者確認
@@ -300,7 +373,8 @@ export function apply(state, op, a, now) {
     const o = a.row || {}, r = state.rows.find((x) => x.id === o.id);
     if (!r || !['pending', 'done', 'dropped'].includes(o.status)) return { state, error: '沒辦法復原' };
     // 舊資料沒有的新欄位要明確還原成沒有，不然復原後分帳還留著
-    const row = { ...r, ...tidy({ split: null, noTime: false, ...o }), cur: /^[A-Z]{3}$/.test(o.cur) ? o.cur : r.cur, status: o.status, raw: mask(o.raw || '').slice(0, 300), flag: clean(o.flag).slice(0, 80), amount: Number(o.amount) >= 0 ? Number(o.amount) : r.amount };
+    const back = { inv: invOf(o.inv) || undefined, items: tidyItems(o.items) || undefined, voided: o.voided === true || undefined, apps: Array.isArray(o.apps) ? o.apps.slice(0, 4).map((x) => clean(x).slice(0, 20)) : r.apps };
+    const row = { ...r, ...back, ...tidy({ split: null, noTime: false, ...o }), cur: /^[A-Z]{3}$/.test(o.cur) ? o.cur : r.cur, status: o.status, raw: mask(o.raw || '').slice(0, 300), flag: String(o.flag || '').replace(/\d{9,}/g, '****').slice(0, 80), amount: Number(o.amount) >= 0 ? Number(o.amount) : r.amount };
     return { state: resuggest({ ...put(state, row), learned: forget(state.learned, a.habit) }, state) };
   }
   return { state, error: '不支援的操作' };

@@ -1,6 +1,8 @@
 // 不花錢的自動分類，四層：你確認過的店 → 你自己寫的規則 → 內建常見店家 → 用字相近的猜測。
 // 每次確認都會讓第一層和第三層變準。所有計算都在本地，不呼叫任何 AI 服務。
 
+import { clean, mask } from './parse.js';
+
 export const CATS = ['餐飲', '咖啡飲料', '超商', '生活用品', '交通', '購物', '娛樂訂閱', '醫療', '學習', '住家帳單', '其他'];
 
 const SEED = {
@@ -26,6 +28,25 @@ export const shop = (name) => {
   return s.replace(/\s+\S{1,8}(?:店|門市|分店)$/, '').replace(/[\s.,，。'’*]+/g, '');
 };
 
+// 發票上印的多半是公司登記名，手機通知寫的是品牌。兩邊要認得出是同一家，才配得起來也才分得了類
+const ALIAS = [
+  ['麥當勞', '和德昌 麥當勞 mcdonald'], ['星巴克', '悠旅生活 星巴克 starbucks'], ['統一超商', '統一超商 7-eleven 7eleven 7-11'], ['全家', '全家便利 familymart'], ['萊爾富', '萊爾富 hi-life hilife'], ['OK超商', '來來超商 ok超商 okmart'],
+  ['全聯', '全聯'], ['家樂福', '家福股份 家樂福 carrefour'], ['摩斯漢堡', '安心食品 摩斯'], ['美廉社', '三商家購 美廉社'], ['康是美', '統一生活事業 康是美 cosmed'], ['屈臣氏', '屈臣氏 watsons'], ['寶雅', '寶雅 poya'], ['好市多', '好市多 costco'],
+  ['路易莎', '路易莎 louisa'], ['momo', '富邦媒體 momo購物 momoshop'], ['PChome', '網路家庭 pchome'], ['蝦皮', '蝦皮 shopee'], ['無印良品', '無印良品 muji'], ['IKEA', '宜家家居 ikea'], ['大創', '大創 daiso'], ['UNIQLO', '優衣庫 uniqlo'],
+  ['台灣高鐵', '灣高速鐵路 灣高鐵'], ['台灣中油', '灣中油 中油'], ['Uber Eats', '優食台灣 優食臺灣 ubereats'], ['foodpanda', '富胖達 foodpanda'], ['Gogoro', '睿能創意 gogoro'],
+].flatMap(([name, words]) => words.split(' ').map((w) => [w, name])).sort((a, b) => b[0].length - a[0].length);
+const plainName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/[\s.,，。'’*]+/g, '');
+const aliasOf = (name) => { const t = plainName(name), hit = t && ALIAS.find(([w]) => t.includes(w)); return hit ? hit[1] : ''; };
+// 同一個品牌的共同名稱。沒有別名的店就用原本的店名鍵
+export const brand = (name) => { const a = aliasOf(name); return a ? shop(a) : shop(name); };
+// 給人看的店名：認得的寫品牌，不認得的把公司、分公司這些字拿掉
+export function nice(name) {
+  const t = clean(name), hit = aliasOf(t);
+  if (hit) return hit;
+  return mask(t.replace(/^(?:[\u4e00-\u9fff]{2,8}商)(?=[\u4e00-\u9fff]{4})/, '').replace(/(?:股份)?有限公司.*$|(?:企業社|商行|實業社)$/, '') || t).slice(0, 30);
+}
+export const sameShop = (a, b) => { const x = shop(a), y = shop(b); return !!x && !!y && (x === y || brand(a) === brand(b) || (Math.min(x.length, y.length) > 1 && (x.includes(y) || y.includes(x)))); };
+
 const grams = (s) => {
   const t = `^${s}$`;
   const out = [];
@@ -43,13 +64,15 @@ export function suggest(name, learned, rules) {
   const key = shop(name);
   if (!key) return { cat: '', how: 'none', why: '通知裡沒有店名' };
   const L = learned || {};
-  const mine = has(L, key) ? Object.entries(L[key]).sort((a, b) => b[1] - a[1]) : [];
+  // 先看一模一樣的店名，再看同品牌的。「7-ELEVEN」教過的，「統一超商」也算數
+  const b = brand(name), twin = has(L, key) ? key : aliasOf(name) ? Object.keys(L).filter((k) => brand(k) === b).sort((x, y) => Math.max(...Object.values(L[y])) - Math.max(...Object.values(L[x])) || (x < y ? -1 : 1))[0] : '';
+  const mine = twin ? Object.entries(L[twin]).sort((x, y) => y[1] - x[1]) : [];
   if (mine.length) return { cat: mine[0][0], how: 'mine', why: mine[0][1] > 1 ? `你歸過 ${mine[0][1]} 次` : '你上次這樣歸' };
   // 規則取最長的那條，「小館」和「阿義小館」都中的時候，寫得比較細的優先
   const rule = Object.keys(rules || {}).filter((w) => w && ruleKey(name).includes(w)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0];
   if (rule) return { cat: rules[rule], how: 'rule', why: `你的規則：店名有「${rule}」` };
   let best = null;
-  for (const [k, c] of SEEDS) if ((k.length > 2 || /[^\x00-\x7f]/.test(k) ? key.includes(k) : key === k) && (!best || k.length > best[0].length)) best = [k, c];
+  for (const [k, c] of SEEDS) if ((k.length > 2 || /[^\x00-\x7f]/.test(k) ? key.includes(k) || (b !== key && b.includes(k)) : key === k) && (!best || k.length > best[0].length)) best = [k, c];
   if (best) return { cat: best[1], how: 'known', why: `內建規則：店名有「${best[0]}」` };
   // 單純貝氏，特徵是相鄰兩字；你確認過的店權重是內建詞的三倍
   const count = {}, total = {}, vocab = new Set();

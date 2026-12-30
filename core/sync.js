@@ -2,6 +2,7 @@
 // 所以手機改分類、電腦改備註，兩邊都會留下。不管合併幾次、先後順序如何，結果都一樣。
 import { empty, tidySplit, counts } from './ledger.js';
 import { mask, clean } from './parse.js';
+import { invOf, tidyItems } from './invoice.js';
 import { CATS, ruleKey } from './classify.js';
 import { monthOf } from './time.js';
 
@@ -78,6 +79,9 @@ function cleanRow(r) {
   const out = { id: r.id, hash: typeof r.hash === 'string' ? r.hash.slice(0, 200) : r.id, at: r.at, status: r.status, type: r.type, amount: num(r.amount), cur: /^[A-Z]{3}$/.test(r.cur) ? r.cur : 'TWD', merchant: text(r.merchant, 30), cat: CATS.includes(r.cat) ? r.cat : clean(r.cat).slice(0, 10), how: text(r.how, 10), why: said(r.why, 60), card: text(r.card, 30), apps: Array.isArray(r.apps) ? r.apps.slice(0, 4).map((x) => clean(x).slice(0, 20)) : [], claim: r.claim === true, note: typeof r.note === 'string' ? clean(r.note).slice(0, 80) : '', raw: text(r.raw, 300), flag: said(r.flag, 80) };
   if (r.noTime === true || r.noTime === false) out.noTime = r.noTime;
   if (r.split !== undefined) out.split = tidySplit(r.split);
+  if (invOf(r.inv)) out.inv = invOf(r.inv);
+  const items = tidyItems(r.items); if (items) out.items = items;
+  if (r.voided === true) out.voided = true;
   const f = {};
   if (r.f && typeof r.f === 'object') for (const [k, v] of Object.entries(r.f)) if (/^\w{1,12}$/.test(k) && k !== '__proto__' && num(v) > 0) f[k] = v;
   return { ...out, b: num(r.b), f };

@@ -228,6 +228,8 @@ function parse(msg) {
 // 不花錢的自動分類，四層：你確認過的店 → 你自己寫的規則 → 內建常見店家 → 用字相近的猜測。
 // 每次確認都會讓第一層和第三層變準。所有計算都在本地，不呼叫任何 AI 服務。
 
+
+
 const CATS = ['餐飲', '咖啡飲料', '超商', '生活用品', '交通', '購物', '娛樂訂閱', '醫療', '學習', '住家帳單', '其他'];
 
 const SEED = {
@@ -253,6 +255,25 @@ const shop = (name) => {
   return s.replace(/\s+\S{1,8}(?:店|門市|分店)$/, '').replace(/[\s.,，。'’*]+/g, '');
 };
 
+// 發票上印的多半是公司登記名，手機通知寫的是品牌。兩邊要認得出是同一家，才配得起來也才分得了類
+const ALIAS = [
+  ['麥當勞', '和德昌 麥當勞 mcdonald'], ['星巴克', '悠旅生活 星巴克 starbucks'], ['統一超商', '統一超商 7-eleven 7eleven 7-11'], ['全家', '全家便利 familymart'], ['萊爾富', '萊爾富 hi-life hilife'], ['OK超商', '來來超商 ok超商 okmart'],
+  ['全聯', '全聯'], ['家樂福', '家福股份 家樂福 carrefour'], ['摩斯漢堡', '安心食品 摩斯'], ['美廉社', '三商家購 美廉社'], ['康是美', '統一生活事業 康是美 cosmed'], ['屈臣氏', '屈臣氏 watsons'], ['寶雅', '寶雅 poya'], ['好市多', '好市多 costco'],
+  ['路易莎', '路易莎 louisa'], ['momo', '富邦媒體 momo購物 momoshop'], ['PChome', '網路家庭 pchome'], ['蝦皮', '蝦皮 shopee'], ['無印良品', '無印良品 muji'], ['IKEA', '宜家家居 ikea'], ['大創', '大創 daiso'], ['UNIQLO', '優衣庫 uniqlo'],
+  ['台灣高鐵', '灣高速鐵路 灣高鐵'], ['台灣中油', '灣中油 中油'], ['Uber Eats', '優食台灣 優食臺灣 ubereats'], ['foodpanda', '富胖達 foodpanda'], ['Gogoro', '睿能創意 gogoro'],
+].flatMap(([name, words]) => words.split(' ').map((w) => [w, name])).sort((a, b) => b[0].length - a[0].length);
+const plainName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/[\s.,，。'’*]+/g, '');
+const aliasOf = (name) => { const t = plainName(name), hit = t && ALIAS.find(([w]) => t.includes(w)); return hit ? hit[1] : ''; };
+// 同一個品牌的共同名稱。沒有別名的店就用原本的店名鍵
+const brand = (name) => { const a = aliasOf(name); return a ? shop(a) : shop(name); };
+// 給人看的店名：認得的寫品牌，不認得的把公司、分公司這些字拿掉
+function nice(name) {
+  const t = clean(name), hit = aliasOf(t);
+  if (hit) return hit;
+  return mask(t.replace(/^(?:[\u4e00-\u9fff]{2,8}商)(?=[\u4e00-\u9fff]{4})/, '').replace(/(?:股份)?有限公司.*$|(?:企業社|商行|實業社)$/, '') || t).slice(0, 30);
+}
+const sameShop = (a, b) => { const x = shop(a), y = shop(b); return !!x && !!y && (x === y || brand(a) === brand(b) || (Math.min(x.length, y.length) > 1 && (x.includes(y) || y.includes(x)))); };
+
 const grams = (s) => {
   const t = `^${s}$`;
   const out = [];
@@ -270,13 +291,15 @@ function suggest(name, learned, rules) {
   const key = shop(name);
   if (!key) return { cat: '', how: 'none', why: '通知裡沒有店名' };
   const L = learned || {};
-  const mine = has(L, key) ? Object.entries(L[key]).sort((a, b) => b[1] - a[1]) : [];
+  // 先看一模一樣的店名，再看同品牌的。「7-ELEVEN」教過的，「統一超商」也算數
+  const b = brand(name), twin = has(L, key) ? key : aliasOf(name) ? Object.keys(L).filter((k) => brand(k) === b).sort((x, y) => Math.max(...Object.values(L[y])) - Math.max(...Object.values(L[x])) || (x < y ? -1 : 1))[0] : '';
+  const mine = twin ? Object.entries(L[twin]).sort((x, y) => y[1] - x[1]) : [];
   if (mine.length) return { cat: mine[0][0], how: 'mine', why: mine[0][1] > 1 ? `你歸過 ${mine[0][1]} 次` : '你上次這樣歸' };
   // 規則取最長的那條，「小館」和「阿義小館」都中的時候，寫得比較細的優先
   const rule = Object.keys(rules || {}).filter((w) => w && ruleKey(name).includes(w)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0];
   if (rule) return { cat: rules[rule], how: 'rule', why: `你的規則：店名有「${rule}」` };
   let best = null;
-  for (const [k, c] of SEEDS) if ((k.length > 2 || /[^\x00-\x7f]/.test(k) ? key.includes(k) : key === k) && (!best || k.length > best[0].length)) best = [k, c];
+  for (const [k, c] of SEEDS) if ((k.length > 2 || /[^\x00-\x7f]/.test(k) ? key.includes(k) || (b !== key && b.includes(k)) : key === k) && (!best || k.length > best[0].length)) best = [k, c];
   if (best) return { cat: best[1], how: 'known', why: `內建規則：店名有「${best[0]}」` };
   // 單純貝氏，特徵是相鄰兩字；你確認過的店權重是內建詞的三倍
   const count = {}, total = {}, vocab = new Set();
@@ -360,7 +383,119 @@ function splitNotices(input) {
   return out.slice(0, 60);
 }
 
+// 載具發票：財政部每月寄的「消費發票彙整通知」CSV，和不用伺服器的 iPhone 收件匣。
+// 發票的好處是連現金消費和買了什麼都有，缺點是店名常是公司登記名、只有日期沒有時間。
+
+
+
+
+
+const INV = /^[A-Z]{2}\d{8}$/;
+const invOf = (s) => { const t = clean(s).toUpperCase().replace(/[-\s]/g, ''); return INV.test(t) ? t : ''; };
+const MAX_ITEMS = 30;
+function tidyItems(list) {
+  if (!Array.isArray(list)) return null;
+  const out = list.filter((x) => Array.isArray(x) && clean(x[0]) && Number.isFinite(x[1]) && Math.abs(x[1]) <= 1e8).slice(0, MAX_ITEMS).map((x) => [mask(x[0]).slice(0, 24), Math.round(x[1] * 100) / 100]);
+  return out.length ? out : null;
+}
+
+// 看得出是哪一種內容就不用讓使用者選
+function kindOf(text) {
+  const t = String(text == null ? '' : text).replace(/^\ufeff/, '');
+  if (/^"?M"?[|,\t].*[A-Z]{2}\d{8}/m.test(t)) return 'invoice';
+  return /^@@嗶/m.test(t) ? 'inbox' : 'paste';
+}
+
+const day8 = (s) => { const m = s.match(/^(\d{4})[/-]?(\d\d)[/-]?(\d\d)$/); return m ? dateAt(Number(m[1]), Number(m[2]), Number(m[3]), 12) : NaN; };
+const amountOf = (s) => (/^-?\d{1,3}(?:,\d{3})+$|^-?\d+(?:\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : NaN);
+// 官方改過欄位順序：早期發票狀態在最前面，現在在最後面。所以不靠位置，靠每一格長什麼樣子來認。
+// 兩種順序裡「日期、統編、店名」都連在一起，總金額都是最後一個數字
+function readInvoices(text) {
+  const by = new Map(), orphan = [];
+  let bad = 0;
+  for (const raw of String(text == null ? '' : text).slice(0, 3e6).replace(/^\ufeff/, '').split(/\r\n?|\n/)) {
+    const m = raw.match(/^\s*"?([MD])"?([|,\t])/);
+    if (!m) continue;
+    const f = raw.trim().split(m[2]).map((x) => x.trim().replace(/^"|"$/g, '').normalize('NFKC'));
+    if (m[1] === 'M') {
+      const inv = f.map(invOf).find(Boolean), i = f.findIndex((x, k) => !Number.isNaN(day8(x)) && /^\d{8}$/.test(f[k + 1] || ''));
+      const amount = [...f.slice(i + 3)].reverse().map(amountOf).find((v) => !Number.isNaN(v));
+      if (!inv || i < 0 || amount === undefined) { bad++; continue; }
+      const state = f.filter((_, k) => k !== i + 2 && k > 0).find((x) => /^(?:開立|作廢|註銷|折讓|退回)/.test(x)) || '';
+      by.set(inv, { inv, at: day8(f[i]), name: nice(f[i + 2]), amount, void: /^(?:作廢|註銷|退回)/.test(state), items: [] });
+    } else {
+      const inv = invOf(f[1] || ''), v = amountOf(f[2] || ''), name = f.slice(3).filter(Boolean).join(' ');
+      if (inv && !Number.isNaN(v) && name) orphan.push([inv, name, v]);
+    }
+  }
+  // 明細可能排在主檔前面，所以最後才掛上去
+  for (const [inv, name, v] of orphan) { const o = by.get(inv); if (o && o.items.length < MAX_ITEMS) o.items.push([name, v]); }
+  return { list: [...by.values()].map((o) => ({ ...o, items: tidyItems(o.items) })).sort((a, b) => a.at - b.at), bad };
+}
+
+// 店名認不出來時，看買了什麼。只在店名完全沒線索時才用
+const GOODS = [
+  ['咖啡飲料', /拿鐵|美式|咖啡|奶茶|紅茶|綠茶|烏龍|珍珠|鮮奶茶|果汁|冰沙|可可/],
+  ['交通', /無鉛|汽油|柴油|停車|車票|騎乘|租車|過路/],
+  ['生活用品', /衛生紙|面紙|洗髮|沐浴|洗衣|牙膏|牙刷|垃圾袋|電池|清潔|抹布|洗碗/],
+  ['醫療', /口罩|藥|OK繃|維他命|酒精/i],
+  ['學習', /影印|列印|原子筆|筆記本|書籍|講義|文具/],
+  ['娛樂訂閱', /訂閱|月租會員|電影票|遊戲點數/],
+  ['住家帳單', /電信費|月租費|電費|水費|瓦斯費|管理費/],
+  ['餐飲', /便當|套餐|定食|飯|麵|鍋|餃|湯|漢堡|披薩|三明治|吐司|蛋餅|炸雞|壽司|咖哩|內用|外帶/],
+];
+function guessOf(name, learned, rules, items) {
+  const s = suggest(name, learned, rules);
+  if (s.cat || !items) return s;
+  const n = {}; let first = '';
+  for (const [x, v] of items) { if (!(v > 0)) continue; const hit = GOODS.find(([, re]) => re.test(x)); if (hit) { n[hit[0]] = (n[hit[0]] || 0) + v; first = first || x; } }
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  if (!top) return s;
+  const cat = top[0], word = items.find(([x]) => (GOODS.find(([, re]) => re.test(x)) || [])[0] === cat)[0];
+  return { cat, how: 'guess', why: `沒看過這家店，因為買了「${word}」才這樣猜` };
+}
+
+const dayNo = (t) => Math.floor((t + 8 * 36e5) / DAY);
+const same = (a, b) => Math.abs(a - b) < 0.5;
+// 發票和已經記過的付款配對。配錯會少一筆帳，所以只有「同一家店」或「那筆沒寫店名而且同一天」才自動配
+function pairInvoices(list, rows) {
+  const pool = rows.filter((r) => r.type === 'spend' && r.cur === 'TWD' && !r.inv), pairs = [];
+  list.forEach((o, i) => pool.forEach((r, j) => {
+    if (!same(o.amount, r.amount)) return;
+    const late = dayNo(o.at) - dayNo(r.at), named = sameShop(o.name, r.merchant);
+    // 網購常在出貨後才開發票；實體店當天就開
+    if (!(named ? late >= -1 && late <= (r.cat === '購物' ? 7 : 1) : !shop(r.merchant) && late === 0)) return;
+    pairs.push([i, j, Math.abs(late) * 4 + (named ? 0 : 2) + (r.status === 'dropped' ? 1 : 0)]);
+  }));
+  const got = new Map(), used = new Set();
+  for (const [i, j] of pairs.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1])) if (!got.has(i) && !used.has(j)) { got.set(i, pool[j]); used.add(j); }
+  return got;
+}
+// 不敢自動配，但值得問一句的。兩筆都有發票的一定是兩次消費
+function maybeSame(rows, r) {
+  if (r.type !== 'spend' || !(r.amount > 0)) return [];
+  const ask = /可能(?:重複|是同一筆)/.test(r.flag || '');
+  return rows.filter((x) => x.id !== r.id && x.status !== 'dropped' && x.type === 'spend' && x.cur === r.cur && !(x.inv && r.inv) && (ask || x.inv || r.inv)).filter((x) => {
+    const d = Math.abs(dayNo(x.at) - dayNo(r.at)), k = x.amount / r.amount;
+    // 用點數折抵時，發票金額會比實付高一些
+    return (same(x.amount, r.amount) && d <= 3) || (d === 0 && brand(x.merchant) && brand(x.merchant) === brand(r.merchant) && k > 0.7 && k < 1.43);
+  }).sort((a, b) => Math.abs(a.at - r.at) - Math.abs(b.at - r.at)).slice(0, 2);
+}
+
+// 收件匣：捷徑把每則通知接在同一個文字檔後面，格式是「@@嗶｜時間｜App」、標題一行、內文。
+// 同一個檔會一直變長、一直重複匯入，所以時間要從檔案裡讀，不能用匯入當下的時間
+function readInbox(text, now) {
+  return String(text == null ? '' : text).slice(-2e6).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split(/^@@嗶/m).slice(1).slice(-3000).map((part) => {
+    const [head, ...rest] = part.split('\n'), [, when = '', app = ''] = head.split(/[|｜]/).map((x) => x.trim());
+    const iso = /^\d{4}-\d\d-\d\dT/.test(when) ? Date.parse(when) : NaN, t = Number.isNaN(iso) ? pastedAt(clean(when), now) : { at: iso, timed: true };
+    while (rest.length && !rest[rest.length - 1].trim()) rest.pop();
+    const title = rest.length > 1 ? rest[0] : '', body = (rest.length > 1 ? rest.slice(1) : rest).join('\n');
+    return { app, title, body, at: t && t.at > 0 && t.at <= now + 6e5 ? t.at : 0, timed: !!t && t.timed };
+  }).filter((m) => m.body.trim() || m.title.trim());
+}
+
 // 帳本操作：全部是純函式。示範網頁（localStorage）和 Google 試算表後端共用同一份。
+
 
 
 
@@ -370,7 +505,6 @@ function splitNotices(input) {
 const empty = () => ({ v: 1, rows: [], learned: {}, skipped: [], budgets: {}, rules: {}, ignore: {} });
 const MIN = 6e4;
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
-const sameShop = (a, b) => { const x = shop(a), y = shop(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) > 1 && (x.includes(y) || y.includes(x)))); };
 const isWallet = (app) => /^LINE$|^LINE Pay$|錢包|支付|悠遊付|一卡通|全盈|\bpay\b|px ?pay|wallet|icash|ipass/i.test(app);
 
 // 同一次付款常同時收到「行動支付」和「銀行」兩則通知，要併成一筆。
@@ -403,6 +537,8 @@ function ingest(state, msg, now, how = {}) {
   const same = hash([app, clean(msg.title), clean(msg.body), msg.amount || '', msg.merchant || ''].join('|')) + hash(String(p.amount) + app);
   // 內容一字不差：十秒內是重送，只算一次；超過十秒可能真的又買一次，所以照記並提醒
   const ago = state.rows.flatMap((r) => r.hash.split(' ')).filter((x) => x.split('.')[0] === same).map((x) => Math.abs(parseInt(x.split('.')[1], 36) - at));
+  // 收件匣會整份重複匯入。讀不到時間的那幾則只能靠內容認，不然每次都多一筆
+  if (how.once && !how.timed && ago.length) return { state, result: 'repeat' };
   if (ago.some((x) => x <= 1e4) && !(how.pasted && !how.timed)) return { state, result: 'repeat' };
   const h = `${same}.${at.toString(36)}`;
   const t = how.pasted && !how.timed ? null : twin(state.rows, p, app);
@@ -498,8 +634,8 @@ function resuggest(state, before) {
   let hit = false;
   const rows = state.rows.map((r) => {
     if (r.status !== 'pending' || (r.type !== 'spend' && r.type !== 'refund')) return r;
-    if (suggest(r.merchant, before.learned, before.rules).cat !== r.cat) return r;
-    const s = suggest(r.merchant, state.learned, state.rules);
+    if (guessOf(r.merchant, before.learned, before.rules, r.items).cat !== r.cat) return r;
+    const s = guessOf(r.merchant, state.learned, state.rules, r.items);
     if (s.cat === r.cat && s.how === r.how && s.why === r.why) return r;
     hit = true;
     return { ...r, cat: s.cat, how: s.how, why: s.why };
@@ -544,8 +680,8 @@ function tsv(rows) {
 function csv(rows) {
   const q = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`}${p.paid ? '已還' : '未還'}`).join('、') : '');
-  const text = [2, 3, 8, 9];
-  return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
+  const text = [2, 3, 8, 9, 11];
+  return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註', '發票號碼', '買了什麼'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note, r.inv || '', (r.items || []).map(([n, v]) => `${n} ${v}`).join('、')])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
 }
 
 // 貼上一大段文字，逐則處理。每一則的結果都要回報，不能默默丟掉
@@ -560,6 +696,74 @@ function pasteAll(state, text, now) {
     log.push({ result: r.result, why: r.why || '', id: r.id || '', amount: row ? row.amount : 0, merchant: row ? row.merchant : '' });
   }
   return { state: s, log };
+}
+// 載具發票。編號就是發票號碼，同一份匯入幾次都不會重複
+function addInvoices(state, text, now) {
+  const { list, bad } = readInvoices(text), log = { kind: 'invoice', read: list.length, bad, added: 0, paired: 0, known: 0, voided: 0, full: 0 };
+  const byInv = new Map(state.rows.filter((r) => r.inv).map((r) => [r.inv, r])), change = new Map(), fresh = [];
+  const news = [];
+  for (const o of list) {
+    const r = byInv.get(o.inv);
+    if (o.void) {
+      // 之前記過、後來作廢的，要拿回來請使用者決定。只問一次
+      if (r && r.status !== 'dropped' && !r.voided) { change.set(r.id, { ...r, status: 'pending', voided: true, flag: '這張發票後來作廢了，退掉的話就按不用記' }); log.voided++; }
+      continue;
+    }
+    if (r) { log.known++; if (!r.items && o.items) change.set(r.id, { ...r, items: o.items }); continue; }
+    if (o.amount > 0 && o.at <= now + 864e5) news.push(o);
+  }
+  const got = pairInvoices(news, state.rows);
+  let room = MAX_PENDING - state.rows.filter((r) => r.status === 'pending').length;
+  news.forEach((o, i) => {
+    const extra = { inv: o.inv, ...(o.items ? { items: o.items } : {}) }, r = got.get(i);
+    if (r) {
+      const named = r.status === 'pending' && !shop(r.merchant) ? { merchant: o.name } : {}, s = named.merchant ? guessOf(o.name, state.learned, state.rules, o.items) : null;
+      change.set(r.id, { ...r, ...extra, ...named, ...(s && !r.cat ? { cat: s.cat, how: s.how, why: s.why } : {}) });
+      log.paired++; return;
+    }
+    if (room <= 0) { log.full++; return; }
+    room--; log.added++;
+    const s = guessOf(o.name, state.learned, state.rules, o.items), id = 'i' + o.inv.toLowerCase();
+    const row = { id, hash: id, at: o.at, status: 'pending', type: 'spend', amount: o.amount, cur: 'TWD', merchant: o.name, cat: s.cat, how: s.how, why: s.why, card: '', apps: ['載具發票'], claim: false, note: '', raw: '', flag: '', noTime: true, ...extra };
+    fresh.push(maybeSame(state.rows, row).length ? { ...row, flag: '附近有金額很像的一筆，可能是同一筆' } : row);
+  });
+  if (!change.size && !fresh.length) return { state, ...log };
+  return { state: { ...state, rows: [...fresh.reverse(), ...state.rows.map((r) => change.get(r.id) || r)] }, ...log };
+}
+// iPhone 收件匣。整個檔案每次都從頭讀，記過的靠時間和內容認出來
+function addInbox(state, text, now) {
+  const log = { kind: 'inbox', read: 0, added: 0, merged: 0, repeat: 0, skipped: 0, full: 0 };
+  let s = state;
+  for (const m of readInbox(text, now)) {
+    log.read++;
+    const r = ingest(s, { app: m.app, title: m.title, body: m.body, at: m.at || now }, now, { pasted: true, dated: m.at > 0, timed: m.timed, once: true });
+    s = r.state; log[r.result]++;
+  }
+  return { state: s, ...log };
+}
+function bringIn(state, text, now) {
+  const kind = kindOf(text);
+  return kind === 'invoice' ? addInvoices(state, text, now) : kind === 'inbox' ? addInbox(state, text, now) : { ...pasteAll(state, text, now), kind };
+}
+// 一家店一次確認。只收還在待確認、有金額的，其他的留著讓人自己看
+function batch(state, ids, cat) {
+  if (!CATS.includes(cat)) return { state, error: '先選一個分類' };
+  let s = state, n = 0;
+  for (const id of Array.isArray(ids) ? ids.slice(0, MAX_PENDING) : []) {
+    const r = s.rows.find((x) => x.id === id);
+    if (!r || r.status !== 'pending' || !(r.amount > 0)) continue;
+    const next = confirm(s, id, { cat }); if (next.error) continue;
+    s = next.state; n++;
+  }
+  return n ? { state: s, n } : { state, error: '這幾筆已經處理過了' };
+}
+// 使用者說是同一筆：留下 into，把發票和品項搬過去，另一筆收掉。金額照付款那筆，因為那才是真的付出去的
+function join(state, id, into) {
+  const a = state.rows.find((x) => x.id === id), b = state.rows.find((x) => x.id === into);
+  if (!a || !b || a === b || (a.inv && b.inv) || a.status === 'dropped' || b.status === 'dropped') return { state, error: '這兩筆沒辦法合併' };
+  const pay = a.inv ? b : a, card = b.card || a.card, items = b.items || a.items;
+  const row = { ...b, inv: b.inv || a.inv, ...(items ? { items } : {}), amount: pay.amount, at: pay.at, ...(pay.noTime ? {} : { noTime: false }), merchant: b.merchant || a.merchant, card, apps: [...new Set([...b.apps, ...a.apps])].slice(0, 4), flag: b.status === 'pending' ? '' : b.flag };
+  return { state: put(put(state, { ...a, status: 'dropped', raw: '' }), row) };
 }
 // 對帳補進來的。編號由帳單內容算出，同一份帳單貼兩次、在兩台裝置各貼一次，都不會重複
 function addLines(state, lines, now) {
@@ -624,6 +828,9 @@ function apply(state, op, a, now) {
   if (op === 'drop') return drop(state, a.id);
   if (op === 'add') return addManual(state, a.patch || {}, now);
   if (op === 'paste') return pasteAll(state, a.text, now);
+  if (op === 'bring') return bringIn(state, a.text, now);
+  if (op === 'batch') return batch(state, a.ids, a.cat);
+  if (op === 'join') return join(state, a.id, a.into);
   if (op === 'lines') return addLines(state, a.lines, now);
   if (op === 'fix') {
     // 金額和帳單不同：改成帳單的數字，但仍然要使用者確認
@@ -662,7 +869,8 @@ function apply(state, op, a, now) {
     const o = a.row || {}, r = state.rows.find((x) => x.id === o.id);
     if (!r || !['pending', 'done', 'dropped'].includes(o.status)) return { state, error: '沒辦法復原' };
     // 舊資料沒有的新欄位要明確還原成沒有，不然復原後分帳還留著
-    const row = { ...r, ...tidy({ split: null, noTime: false, ...o }), cur: /^[A-Z]{3}$/.test(o.cur) ? o.cur : r.cur, status: o.status, raw: mask(o.raw || '').slice(0, 300), flag: clean(o.flag).slice(0, 80), amount: Number(o.amount) >= 0 ? Number(o.amount) : r.amount };
+    const back = { inv: invOf(o.inv) || undefined, items: tidyItems(o.items) || undefined, voided: o.voided === true || undefined, apps: Array.isArray(o.apps) ? o.apps.slice(0, 4).map((x) => clean(x).slice(0, 20)) : r.apps };
+    const row = { ...r, ...back, ...tidy({ split: null, noTime: false, ...o }), cur: /^[A-Z]{3}$/.test(o.cur) ? o.cur : r.cur, status: o.status, raw: mask(o.raw || '').slice(0, 300), flag: String(o.flag || '').replace(/\d{9,}/g, '****').slice(0, 80), amount: Number(o.amount) >= 0 ? Number(o.amount) : r.amount };
     return { state: resuggest({ ...put(state, row), learned: forget(state.learned, a.habit) }, state) };
   }
   return { state, error: '不支援的操作' };
@@ -702,7 +910,7 @@ function resetKey() {
 // 不加的話「=1+1」會變公式、「1-2」會變日期、卡號「0012」會變成 12，編號「12e5」會變成數字
 const quote = (v) => (typeof v === 'string' && v !== '' ? "'" + v : v);
 // 分帳等新資料放進最後的「內部」欄，不加新欄位。舊試算表和使用者自己加在右邊的欄位都不受影響
-const toRow = (r) => [r.id, new Date(r.at), r.status, r.type, r.amount, r.cur, r.merchant, r.cat, r.card, r.apps.join('、'), r.claim, r.note, r.flag, r.raw, JSON.stringify({ hash: r.hash, how: r.how, why: r.why, ...(r.split ? { split: r.split } : {}), ...(r.noTime ? { noTime: true } : {}) })].map(quote);
+const toRow = (r) => [r.id, new Date(r.at), r.status, r.type, r.amount, r.cur, r.merchant, r.cat, r.card, r.apps.join('、'), r.claim, r.note, r.flag, r.raw, JSON.stringify({ hash: r.hash, how: r.how, why: r.why, ...(r.split ? { split: r.split } : {}), ...(r.noTime ? { noTime: true } : {}), ...(r.inv ? { inv: r.inv } : {}), ...(r.items ? { items: r.items } : {}), ...(r.voided ? { voided: true } : {}) })].map(quote);
 // 試算表可以手動改，所以每一格都當成不可信的輸入來讀
 function fromRow(v) {
   let x = {};
@@ -712,8 +920,8 @@ function fromRow(v) {
   const okState = ['pending', 'done', 'dropped'].includes(v[2]), okType = ['spend', 'refund', 'transfer', 'income'].includes(v[3]);
   const amount = typeof v[4] === 'number' ? v[4] : Number(text(v[4]).replace(/[^\d.-]/g, ''));
   const broken = !okTime || !okState || !okType || !(amount >= 0);
-  const split = tidySplit(x.split);
-  return { id: text(v[0]), at: okTime ? at : Date.now(), status: broken ? 'pending' : v[2], type: okType ? v[3] : 'spend', amount: amount >= 0 ? amount : 0, cur: text(v[5]) || 'TWD', merchant: text(v[6]), cat: text(v[7]), card: text(v[8]), apps: text(v[9]).split('、').filter(Boolean), claim: v[10] === true, note: text(v[11]), flag: broken ? '試算表裡這一列被改過，讀不懂，請再確認一次' : text(v[12]), raw: text(v[13]), hash: text(x.hash || v[0]), how: text(x.how) || 'none', why: text(x.why), ...(split ? { split } : {}), ...(x.noTime === true ? { noTime: true } : {}) };
+  const split = tidySplit(x.split), inv = invOf(x.inv), items = tidyItems(x.items);
+  return { id: text(v[0]), at: okTime ? at : Date.now(), status: broken ? 'pending' : v[2], type: okType ? v[3] : 'spend', amount: amount >= 0 ? amount : 0, cur: text(v[5]) || 'TWD', merchant: text(v[6]), cat: text(v[7]), card: text(v[8]), apps: text(v[9]).split('、').filter(Boolean), claim: v[10] === true, note: text(v[11]), flag: broken ? '試算表裡這一列被改過，讀不懂，請再確認一次' : text(v[12]), raw: text(v[13]), hash: text(x.hash || v[0]), how: text(x.how) || 'none', why: text(x.why), ...(split ? { split } : {}), ...(x.noTime === true ? { noTime: true } : {}), ...(inv ? { inv } : {}), ...(items ? { items } : {}), ...(x.voided === true ? { voided: true } : {}) };
 }
 function sheet(name) {
   const s = book().getSheetByName(name);
