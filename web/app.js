@@ -20,6 +20,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
 const LIVE = typeof google !== 'undefined' && google.script && google.script.run;
 // 在 iPhone App 裡時，帳本由 App 存成檔案，付款通知也由 App 交過來
 const PHONE = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.beep;
+if (PHONE) { document.documentElement.dataset.phone = ''; document.querySelector('meta[name=viewport]').content += ',maximum-scale=1,user-scalable=no'; }
 let last = window.__beepLast || null, passed = window.__beepPassed || 0, setup = '';
 // 設好流程的捷徑分享連結。填上之後，使用者按一下就能加入，不用自己做
 const RECIPE = '';
@@ -340,7 +341,7 @@ function drawRules() {
 }
 function drawPhone() {
   if (PHONE) {
-    const say = { back: '回來了！按一下，看看有沒有通。', wait: '現在就回到主畫面，5 秒後會跳出「消費通知」。看到後等一下，再打開嗶一筆。', denied: '要先允許通知，才能測試。到手機的設定 → 通知 → 嗶一筆，把通知和橫幅都打開。', timeout: '沒有等到。先確認按完有馬上回主畫面，也有看到「消費通知」跳出來。有跳出來卻沒通，就到捷徑看自動化的開關有沒有打開、App 有沒有加入嗶一筆。' }[setup] || '';
+    const say = { back: '回來了！按一下，看看有沒有通。', wait: '現在就回到主畫面，5 秒後會跳出「消費通知」。看到後再打開嗶一筆，待記錄會多一筆 $1。', denied: '要先允許通知，才能測試。到手機的設定 → 通知 → 嗶一筆，把通知和橫幅都打開。', timeout: '沒有等到。先確認按完有馬上回主畫面，也有看到「消費通知」跳出來。有跳出來卻沒通，就到捷徑看自動化的開關有沒有打開、App 有沒有加入嗶一筆。' }[setup] || '';
     return `<div class="narrow setup"><div class="hi8">${bee(passed ? 'beep' : setup === 'timeout' ? 'zzz' : 'hi')}<div><h2>${passed ? '通了，之後付款會自己記' : '讓小嗶自己記帳'}</h2><p>${passed ? (last ? `上次收到：${when({ at: last.at })}，${esc(last.said)}` : '下次付款後，回來看看待記錄。') : '兩步就好，設定一次之後都不用管。'}</p></div></div>
       <div class="opt"><h3>1　加入捷徑</h3><p>${RECIPE ? '會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。' : '會打開捷徑。第一次要自己照下面的步驟做。'}</p><button class="${passed || setup === 'back' ? '' : 'main'}" data-setup>${RECIPE ? '一鍵加入捷徑' : '打開捷徑'}</button></div>
       <div class="opt"><h3>2　測試</h3><p>按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。</p><button class="${!passed && setup === 'back' ? 'main' : ''}" data-test ${setup === 'wait' ? 'disabled' : ''}>${setup === 'wait' ? '等待中' : passed ? '再測一次' : '測試一下'}</button>${say ? `<p role="status" class="${setup === 'denied' || setup === 'timeout' ? 'flag' : ''}">${say}</p>` : ''}</div>
@@ -716,7 +717,7 @@ if (LIVE) {
       if (more && mode === 'mine' && document.hasFocus()) beep();
       if (mode === 'mine' && !$('adder').open) draw();
     };
-    window.beepSetup = (what) => { if (what === 'passed') { passed = now(); setup = ''; beep(); } else setup = what; if ($('dlg').open || $('adder').open) return; if (tab === 'more' && page === 'phone') draw(); else if (what === 'back') go('more', 'phone'); if (what === 'passed') toast('通了！之後付款會自己記'); };
+    window.beepSetup = (what) => { if (what === 'passed') { passed = now(); setup = ''; beep(); } else setup = what; if ($('dlg').open || $('adder').open) return; if (what === 'passed') { go('wait'); toast('通了！多了一筆 $1 的測試，按略過就好'); } else if (tab === 'more' && page === 'phone') draw(); else if (what === 'back') go('more', 'phone'); };
     window.beepFull = () => { canSave = false; drawWhere(); toast('手機空間不夠，沒有存到'); };
     PHONE.postMessage({ op: 'ready' });
   }

@@ -27,7 +27,7 @@ struct Notice: Codable, Equatable {
 enum Inbox {
     static let changed = Notification.Name("beep.inbox")
     static let passed = Notification.Name("beep.passed")
-    /// 測試通知用的店名。捷徑把它送回來就代表整條路是通的，不用真的記一筆
+    /// 測試通知用的店名。捷徑把它送回來就代表整條路是通的，也會照樣進待記錄，讓人親眼看到
     static let testShop = "嗶一筆測試"
     struct Entry: Codable { var id: String; var notice: Notice?; var skip: Skip? }
     struct Skip: Codable { var app: String; var why: String; var at: Double }
@@ -46,7 +46,6 @@ enum Inbox {
         if n.body.contains(testShop) || n.title.contains(testShop) {
             UserDefaults.standard.set(Date.now.timeIntervalSince1970 * 1000, forKey: "passed")
             DispatchQueue.main.async { NotificationCenter.default.post(name: passed, object: nil) }
-            return Reader.Verdict(ok: true, why: nil, amount: 1, merchant: testShop)
         }
         let v = Reader.shared.read(n), id = String(format: "%015.0f-", n.at) + UUID().uuidString
         let e = v.ok ? Entry(id: id, notice: n) : Entry(id: id, skip: Skip(app: String(n.app.prefix(20)), why: v.why ?? "不是交易通知", at: n.at))

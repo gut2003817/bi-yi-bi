@@ -26,6 +26,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
         web.uiDelegate = self; web.navigationDelegate = self
         web.isOpaque = false; web.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.071, green: 0.094, blue: 0.114, alpha: 1) : UIColor(red: 1, green: 0.996, blue: 0.98, alpha: 1) }
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.allowsLinkPreview = false
         if let u = Bundle.main.url(forResource: "index", withExtension: "html") { web.loadFileURL(u, allowingReadAccessTo: u) }
         NotificationCenter.default.addObserver(forName: Inbox.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.push() } }
         NotificationCenter.default.addObserver(forName: Inbox.passed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.testing?.cancel(); self?.tell("passed") } }
