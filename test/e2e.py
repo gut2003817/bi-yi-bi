@@ -227,7 +227,7 @@ with sync_playwright() as p:
     sub(g, 'phone'); t = g.inner_text('main'); ok('App 版的設定頁只有兩步：加入捷徑、測試', '1　加入捷徑' in t and '2　測試' in t and 'Google' not in t)
     g.click('[data-setup]'); ok('按一下就請 App 打開捷徑', g.evaluate("__sent.some(m=>m.op==='setup')")); tab(g, 'wait'); g.evaluate("window.beepSetup('back')"); g.wait_for_timeout(80)
     ok('從捷徑回來，自動帶到測試', '按一下，看看有沒有通' in g.inner_text('main') and 'main' in g.get_attribute('[data-test]', 'class')); g.screenshot(path='/tmp/setup1.png')
-    g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關還沒打開' in g.inner_text('main'))
+    g.click('[data-test]'); ok('測試時等待，不能連按', g.is_disabled('[data-test]') and g.evaluate("__sent.some(m=>m.op==='test')")); g.evaluate("window.beepSetup('timeout')"); g.wait_for_timeout(60); ok('沒通會說可能哪裡沒開', '自動化的開關有沒有打開' in g.inner_text('main'))
     g.evaluate("window.beepSetup('passed')"); g.wait_for_timeout(60); ok('通了會說', '通了，之後付款會自己記' in g.inner_text('main') and n(g) == 1); g.evaluate("document.querySelector('#toast').hidden=true"); g.screenshot(path='/tmp/setup2.png')
     # 試算表版
     g = page(init=SHEET); g.wait_for_selector('.todo')

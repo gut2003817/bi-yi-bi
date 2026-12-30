@@ -13,6 +13,8 @@ struct BookView: UIViewRepresentable {
 final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UNUserNotificationCenterDelegate {
     static let back = Notification.Name("beep.back")
     private var testing: Task<Void, Never>?
+    /// 這次測試開始的時間（毫秒），0 是沒有在測
+    private var began = 0.0
     private(set) var web: WKWebView!
     private var ready = false
 
@@ -29,6 +31,8 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
         NotificationCenter.default.addObserver(forName: Inbox.passed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.testing?.cancel(); self?.tell("passed") } }
         NotificationCenter.default.addObserver(forName: Self.back, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated {
             // 剛從捷徑回來，就請他測試
+            // 測試時人在主畫面，網頁可能沒聽到「通了」，回來再說一次
+            if let self, self.ready, self.came() { self.testing?.cancel(); self.began = 0; self.tell("passed"); return }
             guard let self, self.ready, UserDefaults.standard.bool(forKey: "wentOut") else { return }
             UserDefaults.standard.set(false, forKey: "wentOut"); self.tell("back")
         } }
@@ -38,17 +42,25 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
 
     private func tell(_ what: String) { web.evaluateJavaScript("window.beepSetup&&window.beepSetup('\(what)')") }
 
-    /// 真的發一則通知，讓捷徑的自動化接到、再送回來。整條路都走過才算通
+    private func came() -> Bool { began > 0 && UserDefaults.standard.double(forKey: "passed") >= began }
+
+    /// 真的發一則通知，讓捷徑的自動化接到、再送回來。整條路都走過才算通。
+    /// 等 5 秒才發，讓人先回主畫面：App 開在眼前時，系統不一定會把它的通知交給捷徑
     private func test() {
         testing?.cancel()
         testing = Task { [weak self] in
             let center = UNUserNotificationCenter.current()
             guard (try? await center.requestAuthorization(options: [.alert, .badge])) == true else { self?.tell("denied"); return }
             UserDefaults.standard.set(true, forKey: "askedBadge")
+            // 只開了圖示數字、沒開橫幅或通知中心，捷徑也收不到
+            let s = await center.notificationSettings()
+            guard s.alertSetting == .enabled || s.notificationCenterSetting == .enabled || s.lockScreenSetting == .enabled else { self?.tell("denied"); return }
+            self?.began = Date.now.timeIntervalSince1970 * 1000
             let c = UNMutableNotificationContent(); c.title = "消費通知"; c.body = "消費 NT$1，商店:\(Inbox.testShop)"
-            try? await center.add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)))
-            try? await Task.sleep(for: .seconds(20))
-            if !Task.isCancelled { self?.tell("timeout") }
+            try? await center.add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)))
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, let self else { return }
+            self.tell(self.came() ? "passed" : "timeout"); self.began = 0
         }
     }
     nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
@@ -94,7 +106,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigation
         if n > 0, !UserDefaults.standard.bool(forKey: "askedBadge") {
             UserDefaults.standard.set(true, forKey: "askedBadge")
             // 只要圖示上的數字，不要通知橫幅，因為銀行已經通知過一次了
-            UNUserNotificationCenter.current().requestAuthorization(options: [.badge]) { _, _ in Inbox.badge(n) }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { _, _ in Inbox.badge(n) }
         } else { Inbox.badge(n) }
     }
     private func share(_ name: String, _ text: String) {

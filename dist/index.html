@@ -2039,15 +2039,15 @@ function drawRules() {
 }
 function drawPhone() {
   if (PHONE) {
-    const say = { back: '回來了！按一下，看看有沒有通。', wait: '發出去了，等捷徑送回來，最多 20 秒。', denied: '要先允許通知，才能測試。到手機的設定 → 通知 → 嗶一筆打開。', timeout: '沒有等到。多半是自動化的開關還沒打開：到捷徑點這個自動化旁邊的箭頭，打開後再測一次。' }[setup] || '';
+    const say = { back: '回來了！按一下，看看有沒有通。', wait: '現在就回到主畫面，5 秒後會跳出「消費通知」。看到後等一下，再打開嗶一筆。', denied: '要先允許通知，才能測試。到手機的設定 → 通知 → 嗶一筆，把通知和橫幅都打開。', timeout: '沒有等到。先確認按完有馬上回主畫面，也有看到「消費通知」跳出來。有跳出來卻沒通，就到捷徑看自動化的開關有沒有打開、App 有沒有加入嗶一筆。' }[setup] || '';
     return `<div class="narrow setup"><div class="hi8">${bee(passed ? 'beep' : setup === 'timeout' ? 'zzz' : 'hi')}<div><h2>${passed ? '通了，之後付款會自己記' : '讓小嗶自己記帳'}</h2><p>${passed ? (last ? `上次收到：${when({ at: last.at })}，${esc(last.said)}` : '下次付款後，回來看看待記錄。') : '兩步就好，設定一次之後都不用管。'}</p></div></div>
       <div class="opt"><h3>1　加入捷徑</h3><p>${RECIPE ? '會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。' : '會打開捷徑。第一次要自己照下面的步驟做。'}</p><button class="${passed || setup === 'back' ? '' : 'main'}" data-setup>${RECIPE ? '一鍵加入捷徑' : '打開捷徑'}</button></div>
-      <div class="opt"><h3>2　測試</h3><p>小嗶會發一則通知給自己，走完整條路回來才算通。</p><button class="${!passed && setup === 'back' ? 'main' : ''}" data-test ${setup === 'wait' ? 'disabled' : ''}>${setup === 'wait' ? '等待中' : passed ? '再測一次' : '測試一下'}</button>${say ? `<p role="status" class="${setup === 'denied' || setup === 'timeout' ? 'flag' : ''}">${say}</p>` : ''}</div>
+      <div class="opt"><h3>2　測試</h3><p>按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。</p><button class="${!passed && setup === 'back' ? 'main' : ''}" data-test ${setup === 'wait' ? 'disabled' : ''}>${setup === 'wait' ? '等待中' : passed ? '再測一次' : '測試一下'}</button>${say ? `<p role="status" class="${setup === 'denied' || setup === 'timeout' ? 'flag' : ''}">${say}</p>` : ''}</div>
       <details class="gap" ${RECIPE ? '' : 'open'}><summary><b>${RECIPE ? '想自己設定，或要多加 App' : '捷徑裡要做的事'}</b></summary><p class="soft">需要 iOS 27。各版本的按鈕名稱可能略有差異。</p>
       <ol class="steps"><li>點<b>自動化</b>，選<b>通知</b>。App 加入<b>嗶一筆</b>（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。</li>
       <li>在最下面搜尋<b>嗶一筆</b>，選<b>收下付款通知</b>。</li>
-      <li>標題、內文、時間三格，都點一下 →<b>選取變數</b>→<b>通知</b>，再點一次選同名的那一項。App 那格最後要選<b>套件識別碼</b>。</li>
-      <li>點自動化旁邊的箭頭，把開關<b>打開</b>。</li></ol></details>
+      <li>每一格都先放進<b>通知</b>（Notification），再點一下那顆藍色的字，選這格要的部分：<table><tr><th>位置</th><th>選</th></tr><tr><td>「收下」後面</td><td>App</td></tr><tr><td>「通知：」後面</td><td>標題（Title）</td></tr><tr><td>最後一格</td><td>內文（Body）</td></tr></table></li>
+      <li>點自動化旁邊的箭頭，把<b>啟用</b>（Enabled）打開。</li></ol></details>
       <details><summary><b>測試通了，但付款沒有進來</b></summary><ul class="steps"><li>那家銀行的 App 要加進自動化。</li><li>App 如果用 Face ID 鎖住，通知不會交給捷徑，要先解除。</li><li>通知要顯示預覽，不然讀不到金額。</li><li>把那則通知複製，貼在這裡看讀不讀得到，只試讀不會記。</li></ul><label class="f"><span>通知內文</span><textarea id="try" rows="3" placeholder="您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡"></textarea></label><p id="tryout" role="status"></p></details>
       <details><summary><b>哪些不會記</b></summary><p>驗證碼、交易失敗、帳單提醒、廣告、LINE 聊天都會略過，而且內文不會存進手機。</p>${(S().skipped || []).length ? `<table><tr><th>時間</th><th>來源</th><th>為什麼沒記</th></tr>${S().skipped.slice(0, 8).map((s) => `<tr><td>${md(s.at)}</td><td>${esc(s.app)}</td><td>${esc(s.why)}</td></tr>`).join('')}</table>` : ''}</details>
       <details><summary><b>還沒升級 iOS 27</b></summary><p>自動化改選<b>交易</b>，動作選<b>收下 Apple Pay 付款</b>。只有感應 Apple Pay 會觸發，LINE Pay 和掃碼付款抓不到。</p></details></div>`;
