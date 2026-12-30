@@ -218,6 +218,13 @@ with sync_playwright() as p:
     g.evaluate('window.__no=true'); g.click('[data-csv]'); g.wait_for_timeout(80); ok('使用者取消也接得住，改給複製', '沒有存檔' in g.inner_text('#toast')); g.click('#toast button'); g.wait_for_timeout(80); ok('改用複製成功', clip(g).startswith('時間,類型'))
     g = page(init=cloud()); quick(g, 5, '甲'); g.click('[data-find]'); g.click('[data-csv]'); g.wait_for_timeout(80); ok('Claude 裡不能下載時，直接給文字', g.input_value('#dump').startswith('時間,類型')); g.keyboard.press('Escape'); ok('Esc 關閉視窗', not g.evaluate("document.querySelector('#dlg').open"))
 
+    # iPhone App 裡：帳本由 App 存，通知由 App 交過來
+    PHONE = "window.__sent=[];window.__beepBook=null;window.webkit={messageHandlers:{beep:{postMessage:(m)=>window.__sent.push(m)}}}"
+    g = page(390, 844, init=PHONE); ok('App 版一開始就說準備好了', g.evaluate("__sent.some(m=>m.op==='ready')"))
+    g.evaluate("window.beepInbox([{id:'1',notice:{app:'LINE',title:'LINE錢包',body:'LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫',at:Date.now()-6e4}},{id:'2',notice:{app:'示範銀行',title:'消費通知',body:'您的信用卡末四碼1234消費新臺幣35元，商店:連加*統一超商-天鑫',at:Date.now()-3e4}},{id:'3',skip:{app:'示範銀行',why:'驗證碼',at:Date.now()}}],{app:'示範銀行',at:Date.now(),said:'統一超商-天鑫 $35'})"); g.wait_for_timeout(100)
+    m = g.evaluate("__sent.filter(m=>m.op==='save').pop()"); ok('App 交來的通知進待記錄，存好才說收到', n(g) == 1 and m['took'] == ['1', '2', '3'] and m['wait'] == 1 and '統一超商' in m['text'])
+    sub(g, 'phone'); t = g.inner_text('main'); ok('App 版的設定頁是捷徑動作，看得到上次收到什麼', '收下付款通知' in t and '統一超商-天鑫 $35' in t and '驗證碼' in t and 'Google' not in t)
+    g.click('[data-tell=shortcuts]'); tab(g, 'wait'); g.click('[data-find]'); g.click('[data-csv]') if g.is_enabled('[data-csv]') else None; ok('打開捷徑由 App 處理', g.evaluate("__sent.some(m=>m.op==='shortcuts')"))
     # 試算表版
     g = page(init=SHEET); g.wait_for_selector('.todo')
     ok('試算表版：沒有示範切換，店名裡的標籤不會被執行', g.is_hidden('#modes') and g.locator('#stage img').count() == 0 and '<img' in g.inner_text('.todo') and '試算表' in g.inner_text('#where'))

@@ -10,6 +10,7 @@ import { maybeSame } from '../core/invoice.js';
 import { table, guess, linesOf, reconcile } from '../core/reconcile.js';
 import { fresh, stamp, wipe, merge, normalize, canon } from '../core/sync.js';
 import { bee, jar } from './bee.js';
+import { honey } from './honey.js';
 import { cloudSync } from './cloud.js';
 import { demoBook, demoInvoices, DEMO_BILL, SAMPLES, fill } from './demo.js';
 
@@ -167,6 +168,7 @@ function todo(r) {
     <div class="do8">${sp ? `<select data-pick1="${esc(r.id)}" aria-label="分類">${c ? '' : '<option value="">是哪一類？</option>'}${CATS.map((x) => `<option ${x === c ? 'selected' : ''}>${x}</option>`).join('')}</select>` : `<p class="soft">${TYPE_NAME[r.type]}，不算花費</p>`}<button class="no" data-skip="${esc(r.id)}">略過</button><button class="main" data-rec="${esc(r.id)}">記錄</button></div>
     ${sp && c ? `<small>${c === r.cat ? esc(reason(r, S().rows)) : '你剛剛選的'}</small>` : ''}</div>`;
 }
+let pool = null;
 function paintSheet() {
   const P = pending(), box = $('sheet'), on = P.length > 0 && tab === 'wait';
   if (!P.length) view = 'one';
@@ -176,6 +178,7 @@ function paintSheet() {
   box.innerHTML = `<div class="goo"></div>${bee('beep', 'sit')}<button class="grab" data-size8 aria-expanded="${size !== 'peek'}"><b>${P.length} 筆待記錄</b><i>${size === 'peek' ? '打開' : size === 'full' ? '收起來' : '拉高'}</i></button>
     <div class="pile" ${size === 'peek' && innerWidth < 761 ? 'inert' : ''}>${P.length > 5 && G.length || sure.length > 1 && n > 2 ? `<div class="tools">${sure.length > 1 && n > 2 ? `<button class="main" data-allgroups>認得的 ${n} 筆，一次記錄</button>` : ''}${P.length > 5 && G.length ? `<div class="chips"><button data-view="one" aria-pressed="${view === 'one'}">一筆一筆</button><button data-view="group" aria-pressed="${view === 'group'}">依店家</button></div>` : ''}</div>` : ''}
     ${view === 'group' && G.length ? drawGroups(P) : P.slice(0, 60).map(todo).join('') + (P.length > 60 ? '<p class="soft gap">先列 60 筆，處理幾筆就會往下補。</p>' : '')}</div>`;
+  if (pool) pool.into(box.querySelector('.goo'));
   box.querySelector('.pile').scrollTop = top;
 }
 
@@ -680,6 +683,7 @@ document.addEventListener('pointermove', overDay);
 document.addEventListener('pointerdown', overDay);
 
 /* 開始 */
+try { pool = honey(); } catch (e) { /* 沒有顯示卡加速就用 CSS 漸層 */ }
 $('logo').innerHTML = bee('hi'); $('helper').innerHTML = bee('beep');
 try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || '{}') }; } catch (e) { /* 用預設 */ }
 if (LIVE) {

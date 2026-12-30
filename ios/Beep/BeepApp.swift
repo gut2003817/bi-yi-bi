@@ -13,7 +13,8 @@ struct BeepApp: App {
 
     var body: some Scene {
         WindowGroup {
-            BookView()
+            // 跑測試時不開畫面，不然它會先把通知收走，測試就看不到了
+            Group { if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { BookView() } else { Color.clear } }
                 .ignoresSafeArea()
                 .onChange(of: phase) { _, now in if now == .active { NotificationCenter.default.post(name: Inbox.changed, object: nil) } }
         }

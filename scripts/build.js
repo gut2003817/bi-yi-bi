@@ -7,7 +7,7 @@ const strip = (f) => read(f).replace(/^import .*$/gm, '').replace(/^export /gm, 
 const join = (...f) => f.map((x) => plain(`core/${x}.js`)).join('\n');
 // 後端只需要記帳本身，統計、對帳、同步都在瀏覽器算
 const base = join('time', 'parse', 'classify', 'paste', 'invoice', 'ledger'), core = base + '\n' + join('insight', 'items', 'recurring', 'reconcile', 'sync');
-const app = ['web/bee.js', 'web/cloud.js', 'web/demo.js', 'web/app.js'].map(plain).join('\n');
+const app = ['web/bee.js', 'web/honey.js', 'web/cloud.js', 'web/demo.js', 'web/app.js'].map(plain).join('\n');
 // 有同名宣告或語法錯誤就在這裡停下，不要等使用者打開才發現
 new Function(core); new Function(`${base}\n${read('gas/server.js')}`); new Function(`${core}\n{${app}}`);
 fs.mkdirSync(new URL('../dist/setup', import.meta.url), { recursive: true });
