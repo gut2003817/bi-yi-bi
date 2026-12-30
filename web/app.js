@@ -9,6 +9,7 @@ import { topItems, priceMoves } from '../core/items.js';
 import { maybeSame } from '../core/invoice.js';
 import { table, guess, linesOf, reconcile } from '../core/reconcile.js';
 import { fresh, stamp, wipe, merge, normalize, canon } from '../core/sync.js';
+import { bee, jar } from './bee.js';
 import { cloudSync } from './cloud.js';
 import { demoBook, demoInvoices, DEMO_BILL, SAMPLES, fill } from './demo.js';
 
@@ -106,7 +107,7 @@ async function saveFile(filename, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function beep() {
-  const el = $('reader'); el.classList.remove('beep'); void el.offsetWidth; el.classList.add('beep'); setTimeout(() => el.classList.remove('beep'), 900);
+  const el = $('logo'); el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop'); setTimeout(() => el.classList.remove('hop'), 900);
   if (!pref.sound) return;
   try { const C = window.AudioContext || window.webkitAudioContext; beep.c = beep.c || new C(); const o = beep.c.createOscillator(), g = beep.c.createGain(), t = beep.c.currentTime; o.frequency.value = 1760; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.1, t + 0.01); g.gain.setValueAtTime(0.1, t + 0.12); g.gain.linearRampToValueAtTime(0.0001, t + 0.15); o.connect(g).connect(beep.c.destination); o.start(t); o.stop(t + 0.2); } catch (e) { /* 沒有聲音也沒關係 */ }
 }
@@ -172,7 +173,7 @@ function paintSheet() {
   const G = groupsOf(P), sure = G.filter((g) => g.cat && g.known), n = sure.reduce((s, g) => s + g.rows.length, 0), old = box.querySelector('.pile'), top = old ? old.scrollTop : 0;
   document.body.classList.toggle('has8', on); document.body.dataset.size = size; box.hidden = !on; box.dataset.size = size;
   if (!on) { box.innerHTML = ''; return; }
-  box.innerHTML = `<button class="grab" data-size8 aria-expanded="${size !== 'peek'}"><b>${P.length} 筆待記錄</b><i>${size === 'peek' ? '打開' : size === 'full' ? '收起來' : '拉高'}</i></button>
+  box.innerHTML = `<div class="goo"></div>${bee('beep', 'sit')}<button class="grab" data-size8 aria-expanded="${size !== 'peek'}"><b>${P.length} 筆待記錄</b><i>${size === 'peek' ? '打開' : size === 'full' ? '收起來' : '拉高'}</i></button>
     <div class="pile" ${size === 'peek' && innerWidth < 761 ? 'inert' : ''}>${P.length > 5 && G.length || sure.length > 1 && n > 2 ? `<div class="tools">${sure.length > 1 && n > 2 ? `<button class="main" data-allgroups>認得的 ${n} 筆，一次記錄</button>` : ''}${P.length > 5 && G.length ? `<div class="chips"><button data-view="one" aria-pressed="${view === 'one'}">一筆一筆</button><button data-view="group" aria-pressed="${view === 'group'}">依店家</button></div>` : ''}</div>` : ''}
     ${view === 'group' && G.length ? drawGroups(P) : P.slice(0, 60).map(todo).join('') + (P.length > 60 ? '<p class="soft gap">先列 60 筆，處理幾筆就會往下補。</p>' : '')}</div>`;
   box.querySelector('.pile').scrollTop = top;
@@ -191,12 +192,12 @@ function drawWait() {
   const list = rows.filter((r) => dayKey(r.at) === sel).sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.at - a.at), spent = Math.round(list.filter((r) => r.status === 'done' && r.cur === 'TWD' && !r.claim && spendish(r)).reduce((s, r) => s + cost(r), 0));
   const C = m.cats.filter((c) => c.now > 0), sum = C.reduce((s, c) => s + c.now, 0) || 1;
   return `<div class="cards"><button data-spendof="${cur}"><span>${p.m} 月花了</span><b>${n0(Math.round(m.total))}</b><div class="mix ${C.length ? '' : 'one'}">${C.slice(0, 6).map((c) => `<i style="flex:${c.now / sum}"></i>`).join('')}</div><span>${C.length ? C.slice(0, 2).map((c) => esc(c.name)).join('、') + '最多' : '還沒有紀錄'}</span></button>
-    <button data-budget><span>預算還剩</span><b class="${left < 0 ? 'neg' : ''}">${limit ? n0(left) : '還沒設'}</b><div class="mix one">${limit ? `<i style="width:${Math.min(100, Math.max(0, (1 - left / limit) * 100))}%"></i>` : ''}</div><span>${limit ? `一共 ${n0(limit)}` : '按這裡設定'}</span></button></div>
+    <button data-budget><span>預算還剩</span><b class="${left < 0 ? 'neg' : ''}">${limit ? n0(left) : '還沒設'}</b><span>${limit ? `一共 ${n0(limit)}` : '按這裡設定'}</span>${jar(limit ? left / limit : 0)}</button></div>
   <section class="cal"><div class="calbar"><h2>${p.y} 年 ${p.m} 月</h2><button data-step="-1" aria-label="往前">←</button><button data-step="1" aria-label="往後" ${(monthly ? cur >= today.slice(0, 7) : T[6] >= today) ? 'disabled' : ''}>→</button><div class="seg"><button data-monthly="" aria-pressed="${!monthly}">週</button><button data-monthly="1" aria-pressed="${monthly}">月</button></div><button data-find aria-label="搜尋和整月明細"><svg viewBox="0 0 24 24" width="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button></div>
   <div class="week">${['日', '一', '二', '三', '四', '五', '六'].map((x) => `<span>${x}</span>`).join('')}${T.map((k) => { const o = by[k] || { done: 0, wait: 0 }; return `<button data-day8="${k}" aria-pressed="${k === sel}" class="${k.slice(0, 7) !== cur ? 'out' : ''}" ${k > today ? 'disabled' : ''} aria-label="${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${o.done ? `，${o.done} 筆` : ''}${o.wait ? `，${o.wait} 筆待記錄` : ''}">${Number(k.slice(8))}<i>${o.done ? '<u></u>' : ''}${o.wait ? '<u class="w8"></u>' : ''}</i></button>`; }).join('')}</div>
   <div class="dayhead"><h3>${sel === today ? '今天' : `${p.m} 月 ${p.d} 日`}</h3>${spent ? `<span class="soft n">共 $${n0(spent)}</span>` : ''}</div>
-  ${list.map(entry).join('') || `<p class="none8">這天沒有紀錄</p>`}</section>
-  ${rows.length ? '' : `<div class="calm"><h2>讓它自己記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
+  ${list.map(entry).join('') || (rows.length ? '<p class="none8">這天沒有紀錄</p>' : '')}</section>
+  ${rows.length && !pending().length ? `<p class="rest">${bee('zzz')}<span>都記完了，小嗶在等下一聲嗶。</span></p>` : ''}${rows.length ? '' : `<div class="calm">${bee('hi', 'xl')}<h2>讓小嗶幫你記</h2><p>付款通知一來就會出現在下面的「待記錄」，你只要按記錄或略過。</p><div class="row"><button class="main" data-go="phone">設定自動記帳</button><button data-go="import">從載具發票帶進來</button>${LIVE ? '' : '<button data-mode="demo">看示範</button>'}</div></div>`}`;
 }
 
 /* 花費 */
@@ -679,6 +680,7 @@ document.addEventListener('pointermove', overDay);
 document.addEventListener('pointerdown', overDay);
 
 /* 開始 */
+$('logo').innerHTML = bee('hi'); $('helper').innerHTML = bee('beep');
 try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || '{}') }; } catch (e) { /* 用預設 */ }
 if (LIVE) {
   $('modes').hidden = true; $('main').innerHTML = '<p class="none8">正在打開試算表</p>';

@@ -56,7 +56,7 @@ with sync_playwright() as p:
 
     # 我的帳本：打開就能用
     g = page(390, 844)
-    ok('一打開是空的「我的帳本」，不是示範', g.get_attribute('#modes [data-mode=mine]', 'aria-pressed') == 'true' and '讓它自己記' in g.inner_text('main') and '虛構' not in g.inner_text('body') and g.is_hidden('#sheet'))
+    ok('一打開是空的「我的帳本」，不是示範', g.get_attribute('#modes [data-mode=mine]', 'aria-pressed') == 'true' and '讓小嗶幫你記' in g.inner_text('main') and '虛構' not in g.inner_text('body') and g.is_hidden('#sheet'))
     g.click('#plus'); g.fill('#qa', '1,085'); g.fill('#qm', '路易莎咖啡'); ok('打店名時分類就先選好，有說原因', g.get_attribute('#qcat [data-qcat="咖啡飲料"]', 'aria-pressed') == 'true' and '內建規則：店名有「路易莎」' in g.inner_text('#qwhy'))
     g.press('#qm', 'Enter'); g.wait_for_timeout(90); r = st(g)['rows'][0]
     ok('自己打的直接記下來，不用再確認一次', n(g) == 0 and r['status'] == 'done' and r['amount'] == 1085 and r['cat'] == '咖啡飲料' and '$1,085' in g.inner_text('.ent'))
