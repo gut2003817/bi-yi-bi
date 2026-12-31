@@ -1,0 +1,38 @@
+name: film
+on:
+  push:
+    branches: [film]
+concurrency:
+  group: film
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 選一台模擬器
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | tail -5
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];r=sorted([k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])],key=lambda k:[int(x) for x in k.split('iOS-')[1].split('-')])[-1];print([x['udid'] for x in d[r] if 'iPhone' in x['name']][0])")
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: build
+        run: xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -configuration Debug -derivedDataPath build CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|BUILD"
+      - name: run
+        run: |
+          APP=com.gut2003817.beep
+          xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
+          xcrun simctl launch "$SIM" $APP -sample >/dev/null; sleep 60
+          xcrun simctl terminate "$SIM" $APP
+          for i in $(seq 1 40); do l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "load $l"; [ $l -lt 12 ] && break; sleep 10; done
+          xcrun simctl io "$SIM" recordVideo --codec h264 --force A.mp4 & rec=$!
+          sleep 2; xcrun simctl launch "$SIM" $APP -sample -scoop >/dev/null
+          sleep 70; kill -INT $rec; wait $rec || true; uptime
+          avconvert --source A.mp4 --preset Preset1280x720 --output sA.mp4 --replace >/dev/null 2>&1 || cp A.mp4 sA.mp4
+          base64 -i sA.mp4 | fold -w 50000 | sed "s/^/VIDA /"

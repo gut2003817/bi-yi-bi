@@ -97,9 +97,9 @@ final class Store {
             guard await nap(hit) else { return }
             if pour { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
             withAnimation(.easeOut(duration: 0.22)) { honey = pour ? min(1, end + 0.08) : max(0, end - 0.1) }
-            guard await nap(0.24) else { return }
+            guard await nap(0.24 * ScoopFlight.pace) else { return }
             withAnimation(.spring(duration: 0.6, bounce: 0.4)) { honey = end }
-            guard await nap(ScoopFlight.length - hit - 0.24) else { return }
+            guard await nap(ScoopFlight.length - hit - 0.24 * ScoopFlight.pace) else { return }
             flying = false; leaving = false; holding = false
             withAnimation(.smooth(duration: 0.4)) { honey = home?.jar ?? 0 }
         }

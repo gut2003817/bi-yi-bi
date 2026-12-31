@@ -125,10 +125,11 @@ struct Scoop: Equatable {
 }
 struct ScoopFlight: View {
     /// 低頭舀的那一刻，聲音的「滴」和蜂蜜下降都對準這裡
-    static let dip = 0.62
-    static let length = 1.7
+    static let pace = 8.0
+    static let dip = 0.62 * pace
+    static let length = 1.7 * pace
     /// 倒回去時，蜂蜜掉進罐子的那一刻
-    static let land = 0.82
+    static let land = 0.82 * pace
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -139,13 +140,13 @@ struct ScoopFlight: View {
             if !still {
                 let size = g.size, origin = g.frame(in: .global).origin, store = store
                 Color.clear.keyframeAnimator(initialValue: Act(), trigger: store.scoop.count) { _, a in FlightStage(a: a, area: size, o: origin, store: store) } keyframes: { _ in
-                    KeyframeTrack(\.go) { MoveKeyframe(0); CubicKeyframe(1, duration: 0.5) }
-                    KeyframeTrack(\.dive) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.5); CubicKeyframe(1, duration: 0.18); CubicKeyframe(1, duration: 0.12); CubicKeyframe(0, duration: 0.25) }
-                    KeyframeTrack(\.leave) { MoveKeyframe(0); LinearKeyframe(0, duration: 1.05); CubicKeyframe(1, duration: 0.6) }
-                    KeyframeTrack(\.tilt) { MoveKeyframe(0); CubicKeyframe(-12, duration: 0.3); CubicKeyframe(0, duration: 0.2); CubicKeyframe(24, duration: 0.18); CubicKeyframe(20, duration: 0.12); CubicKeyframe(0, duration: 0.25); CubicKeyframe(-10, duration: 0.3); CubicKeyframe(0, duration: 0.3) }
-                    KeyframeTrack(\.fall) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.6); CubicKeyframe(1, duration: 0.22) }
-                    KeyframeTrack(\.show) { MoveKeyframe(1); LinearKeyframe(1, duration: 1.4); LinearKeyframe(0, duration: 0.25) }
-                    KeyframeTrack(\.pop) { MoveKeyframe(0); SpringKeyframe(1, duration: 0.3, spring: .bouncy); LinearKeyframe(1, duration: 1.1); CubicKeyframe(0, duration: 0.25) }
+                    KeyframeTrack(\.go) { MoveKeyframe(0); CubicKeyframe(1, duration: 0.5 * Self.pace) }
+                    KeyframeTrack(\.dive) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.5 * Self.pace); CubicKeyframe(1, duration: 0.18 * Self.pace); CubicKeyframe(1, duration: 0.12 * Self.pace); CubicKeyframe(0, duration: 0.25 * Self.pace) }
+                    KeyframeTrack(\.leave) { MoveKeyframe(0); LinearKeyframe(0, duration: 1.05 * Self.pace); CubicKeyframe(1, duration: 0.6 * Self.pace) }
+                    KeyframeTrack(\.tilt) { MoveKeyframe(0); CubicKeyframe(-12, duration: 0.3 * Self.pace); CubicKeyframe(0, duration: 0.2 * Self.pace); CubicKeyframe(24, duration: 0.18 * Self.pace); CubicKeyframe(20, duration: 0.12 * Self.pace); CubicKeyframe(0, duration: 0.25 * Self.pace); CubicKeyframe(-10, duration: 0.3 * Self.pace); CubicKeyframe(0, duration: 0.3 * Self.pace) }
+                    KeyframeTrack(\.fall) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.6 * Self.pace); CubicKeyframe(1, duration: 0.22 * Self.pace) }
+                    KeyframeTrack(\.show) { MoveKeyframe(1); LinearKeyframe(1, duration: 1.4 * Self.pace); LinearKeyframe(0, duration: 0.25 * Self.pace) }
+                    KeyframeTrack(\.pop) { MoveKeyframe(0); SpringKeyframe(1, duration: 0.3 * Self.pace, spring: .bouncy); LinearKeyframe(1, duration: 1.1 * Self.pace); CubicKeyframe(0, duration: 0.25 * Self.pace) }
                 }
             }
         }
