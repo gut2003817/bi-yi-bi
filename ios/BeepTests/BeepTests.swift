@@ -130,6 +130,13 @@ final class BeepTests: XCTestCase {
         XCTAssertNil(r?.error); XCTAssertEqual(home.spent, "300")
         let l: Listing = try XCTUnwrap(Core.shared.screen("list")); XCTAssertEqual(l.people.count, 2)
     }
+    func test用AltStore裝也找得到共用的櫃子() {
+        let base = Shelf.base, id = "com.gut2003817.beep"
+        XCTAssertEqual(Shelf.names([], id), [base]); XCTAssertEqual(Shelf.names([], id + ".widget"), [base]); XCTAssertEqual(Shelf.group, base)
+        XCTAssertEqual(Shelf.names([], id + ".AB12CD34EF"), [base, base + ".AB12CD34EF"])
+        XCTAssertEqual(Shelf.names([], id + ".AB12CD34EF.widget"), [base, base + ".AB12CD34EF"])
+        XCTAssertEqual(Shelf.names([base + ".AB12CD34EF", "group.other"], "x"), [base, base + ".AB12CD34EF"])
+    }
     func test小工具拿得到數字_換月會歸零() async throws {
         XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")
         Sample.fill()

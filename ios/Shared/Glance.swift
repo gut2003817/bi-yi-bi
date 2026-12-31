@@ -3,7 +3,15 @@ import WidgetKit
 
 /// App 和小工具共用的櫃子。帳本留在 App 裡，這裡只放小工具要顯示的那幾個數字
 enum Shelf {
-    static let group = "group.com.gut2003817.beep"
+    static let base = "group.com.gut2003817.beep"
+    /// AltStore 重新簽署時會在名字後面加上 Team ID，所以挑真的打得開的那一個
+    static let group = names(Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? [], Bundle.main.bundleIdentifier ?? "")
+        .first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil } ?? base
+    /// 可能的名字：原本的、AltStore 寫在 Info.plist 的、從 App 名字推出來的
+    static func names(_ listed: [String], _ bundle: String) -> [String] {
+        let id = base.dropFirst("group.".count), rest = bundle.hasPrefix(id + ".") ? bundle.dropFirst(id.count + 1).split(separator: ".") : []
+        return [base] + listed.filter { $0.hasPrefix(base) } + rest.prefix(1).filter { $0 != "widget" }.map { base + "." + $0 }
+    }
     static var box: UserDefaults? { UserDefaults(suiteName: group) }
     static var green: Bool { box?.bool(forKey: "green") ?? false }
     #if WIDGET
