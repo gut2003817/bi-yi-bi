@@ -28,6 +28,7 @@ final class Store {
     var typing = false
     @ObservationIgnored private var hush: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var loaded: Tone?
 
     init() { reload() }
 
@@ -68,24 +69,16 @@ final class Store {
     }
     func skip(_ id: String) { if act("drop", ["id": id]).error == nil { drafts[id] = nil } }
 
-    /// 短短一聲「嗶」，靜音模式時不出聲
+    /// 記好了的一聲，靜音模式時不出聲
     func beep() {
         hop += 1; UINotificationFeedbackGenerator().notificationOccurred(.success)
         guard UserDefaults.standard.object(forKey: "sound") as? Bool ?? true else { return }
-        if player == nil { player = try? AVAudioPlayer(data: Self.tone()); try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
-        player?.currentTime = 0; player?.play()
+        play(.picked)
     }
-    private static func tone() -> Data {
-        let rate = 44100.0, n = Int(rate * 0.15); var pcm = Data()
-        for i in 0..<n {
-            let t = Double(i) / rate, edge = min(1, min(t / 0.01, (0.15 - t) / 0.03))
-            withUnsafeBytes(of: Int16(sin(2 * .pi * 1760 * t) * edge * 5000).littleEndian) { pcm.append(contentsOf: $0) }
-        }
-        var d = Data("RIFF".utf8)
-        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        put(UInt32(36 + pcm.count)); d.append(Data("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(44100)); put(UInt32(88200)); put(UInt16(2)); put(UInt16(16))
-        d.append(Data("data".utf8)); put(UInt32(pcm.count)); d.append(pcm)
-        return d
+    /// 選聲音時也用這個試聽
+    func play(_ t: Tone) {
+        if player == nil || loaded != t { player = try? AVAudioPlayer(data: t.wav); loaded = t; try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
+        player?.currentTime = 0; player?.play()
     }
 
     // MARK: 測試捷徑

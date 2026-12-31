@@ -196,6 +196,7 @@ struct RulesPage: View {
 struct DataPage: View {
     @Environment(Store.self) private var store
     @AppStorage("sound") private var sound = true
+    @AppStorage("tone") private var tone = Tone.wood.rawValue
     @AppStorage("tint") private var tint = ""
     @State private var count = 0
     @State private var choosing = false
@@ -209,6 +210,7 @@ struct DataPage: View {
             Head(text: "手動備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
             HStack { Button("匯出全部") { share = ShareFile("backup") }.buttonStyle(PlainBox()); Button("從備份還原") { choosing = true }.buttonStyle(PlainBox()) }
             Head(text: "外觀和聲音"); Toggle("記帳時嗶一聲", isOn: $sound).toggleStyle(BeeToggle())
+            if sound { tones }
             HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
             Head(text: "清除全部"); Text("帳目、規則、習慣和預算都會刪掉，不能復原。")
             Button("清除全部") { sure = true }.buttonStyle(PlainBox()).foregroundStyle(Color.bad)
@@ -217,6 +219,13 @@ struct DataPage: View {
         .sheet(item: $share) { ShareSheet(file: $0) }
         .fileImporter(isPresented: $choosing, allowedContentTypes: texts) { x in if let t = read(x) { store.act("restore", ["text": t]) } }
         .confirmationDialog("真的要全部清掉嗎？\(count) 筆帳都會刪掉，不能復原。", isPresented: $sure, titleVisibility: .visible) { Button("全部清掉", role: .destructive) { store.act("wipe"); Task { await Backup.shared.forget() }; store.tab = .book }; Button("先不要", role: .cancel) {} }
+    }
+    /// 點一下就選，也會響給你聽
+    private var tones: some View {
+        HStack {
+            Text("聲音"); Spacer()
+            ForEach(Tone.allCases) { t in Chip(text: t.rawValue, on: tone == t.rawValue) { tone = t.rawValue; store.play(t) } }
+        }
     }
     private func load() { if let c: Count = Core.shared.screen("data") { count = c.count } }
 }

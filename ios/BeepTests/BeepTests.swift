@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import XCTest
 @testable import Beep
@@ -100,6 +101,9 @@ final class BeepTests: XCTestCase {
         try FileManager.default.removeItem(at: dir)
         let ok = await b.run(.now); XCTAssertFalse(ok); XCTAssertEqual(Backup.plan?.failed, true)
         await b.stop()
+    }
+    func test聲音都播得出來() throws {
+        for t in Tone.allCases { let p = try AVAudioPlayer(data: t.wav); XCTAssertGreaterThan(p.duration, 0.2); XCTAssertLessThan(p.duration, 0.8) }
     }
     func test小工具拿得到數字_換月會歸零() async throws {
         XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")
