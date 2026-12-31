@@ -68,8 +68,20 @@ final class Core: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard open() else { return nil }
         guard let r: Out = decode(call("act", [name, Self.json(a), now])) else { return Out(error: "這個動作沒有成功") }
-        if r.error == nil { save(); DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) } }
+        if r.error == nil { save(); publish(); DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) } }
         return r
+    }
+    /// 把小工具要的那幾個數字放到共用的地方。連下個月一號的也先算好，換月時不用打開 App
+    func publish() {
+        lock.lock(); defer { lock.unlock() }
+        guard open() else { return }
+        let today = Date.now, turn = GlanceBook.monthEnd(after: today)
+        guard let a = glance(today), let b = glance(turn) else { return }
+        GlanceBook(now: a, next: b, turn: turn, green: Tint.green).put()
+    }
+    private func glance(_ d: Date) -> Glance? {
+        guard let h: Home = decode(call("screen", ["home", "{}", (d.timeIntervalSince1970 * 1000).rounded()])) else { return nil }
+        return Glance(title: h.spentTitle, spent: h.spent, budget: h.budget, total: h.budgetText, jar: h.jar, over: h.over, capped: h.capped, waiting: h.waiting)
     }
     /// 不用打開帳本也能判斷一則通知是不是付款
     func read(_ n: Notice) -> Verdict {

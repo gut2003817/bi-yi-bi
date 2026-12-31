@@ -67,6 +67,20 @@ final class BeepTests: XCTestCase {
         let b: Bill? = c.screen("bill", ["text": "12/03　統一超商　85\n12/04　全聯　120"]); XCTAssertEqual(b?.result?.billOnly.count, 2)
         XCTAssertNotNil(c.file("csv")); XCTAssertNotNil(c.file("backup")); XCTAssertNotNil(c.file("rules"))
     }
+    func test小工具拿得到數字_換月會歸零() async throws {
+        XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")
+        Sample.fill()
+        let b = try XCTUnwrap(GlanceBook.load()), h = home
+        XCTAssertEqual(b.now.spent, h.spent); XCTAssertEqual(b.now.budget, h.budget); XCTAssertEqual(b.now.waiting, h.waiting); XCTAssertTrue(b.now.capped); XCTAssertGreaterThan(b.now.waiting, 0)
+        XCTAssertEqual(b.at(b.turn.addingTimeInterval(-1)), b.now); XCTAssertEqual(b.at(b.turn), b.next); XCTAssertEqual(b.next.spent, "0"); XCTAssertEqual(b.next.jar, 1); XCTAssertEqual(b.next.waiting, b.now.waiting)
+        // 記掉一筆，小工具的待記錄也要少一筆
+        await Ask.answer("skip", id: h.cards[0].id, note: nil); XCTAssertEqual(GlanceBook.load()?.now.waiting, h.waiting - 1)
+    }
+    func test小工具會在換月和戴睡帽的時間更新() {
+        let cal = Calendar.current, noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!, turn = noon.addingTimeInterval(3600)
+        let m = GlanceBook.moments(from: noon, turn: turn); XCTAssertEqual(m.first, noon); XCTAssertEqual(m, m.sorted()); XCTAssertTrue(m.contains(turn))
+        XCTAssertEqual(m.dropFirst(2).map { cal.component(.hour, from: $0) }, [23, 5])
+    }
     @MainActor func test記錄之後可以復原() {
         Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
         let s = Store(); s.record(s.home!.cards[0]); XCTAssertEqual(s.home?.waiting, 0)

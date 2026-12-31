@@ -9,7 +9,7 @@ struct Day: Codable, Identifiable { var id: String; var n: Int; var out, now, on
 struct Home: Codable {
     var day, ym, title: String; var isToday, canNext: Bool
     var spentTitle, spent: String; var mix: [Double]; var mixText: String
-    var budget, budgetText: String; var jar: Double; var over: Bool
+    var budget, budgetText: String; var jar: Double; var over, capped: Bool
     var days: [Day]; var dayTitle, daySum: String; var lines: [Line]; var any, used: Bool
     var waiting: Int; var cards: [Card]; var groups: [Pile]; var sure: Int
 }

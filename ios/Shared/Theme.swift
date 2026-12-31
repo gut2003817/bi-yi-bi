@@ -2,7 +2,11 @@ import SwiftUI
 
 /// 顏色和網頁版一樣：主色蜂蜜黃，輔色灰藍，也可以換成綠
 enum Tint {
+    #if WIDGET
+    static var green: Bool { Shelf.green }
+    #else
     static var green: Bool { UserDefaults.standard.string(forKey: "tint") == "green" }
+    #endif
     static func pick(_ blue: (UInt32, UInt32), _ leaf: (UInt32, UInt32)) -> Color {
         let (l, d) = green ? leaf : blue
         return Color(UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? d : l) })
@@ -79,10 +83,6 @@ struct Flow: Layout {
         let at = place(b.width, subviews).1
         for (s, q) in zip(subviews, at) { s.place(at: CGPoint(x: b.minX + q.x, y: b.minY + q.y), proposal: .unspecified) }
     }
-}
-struct CatChips: View {
-    @Binding var cat: String
-    var body: some View { Flow { ForEach(CATS, id: \.self) { c in Chip(text: c, on: c == cat) { cat = c } } } }
 }
 /// 每一頁共用的外框
 struct Page<Content: View>: View {

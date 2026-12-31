@@ -60,7 +60,7 @@ const SCREENS = {
     return {
       day: sel === today ? '' : sel, ym: cur, title: `${p.y === tw(now).y ? '' : `${p.y} 年 `}${p.m} 月`, isToday: sel === today, canNext: q.monthly ? cur < today.slice(0, 7) : keys[6] < today,
       spentTitle: `${p.m} 月花了`, spent: n0(Math.round(m.total)), mix: C.slice(0, 6).map((c) => c.now / sum), mixText: C.length ? C.slice(0, 2).map((c) => c.name).join('、') + '最多' : '還沒有紀錄',
-      budget: limit ? n0(left) : '還沒設', budgetText: limit ? `一共 ${n0(limit)}` : '按這裡設定', jar: limit ? Math.max(0, Math.min(1, left / limit)) : 0, over: left < 0,
+      budget: limit ? n0(left) : '還沒設', budgetText: limit ? `一共 ${n0(limit)}` : '按這裡設定', jar: limit ? Math.max(0, Math.min(1, left / limit)) : 0, over: left < 0, capped: limit > 0,
       days: keys.map((k) => ({ id: k, n: Number(k.slice(8)), out: k.slice(0, 7) !== cur, now: k === today, on: k === sel, later: k > today, done: !!(by[k] || {}).done, wait: !!(by[k] || {}).wait, label: `${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${by[k] && by[k].done ? `，${by[k].done} 筆` : ''}${by[k] && by[k].wait ? `，${by[k].wait} 筆待記錄` : ''}` })),
       dayTitle: sel === today ? '今天' : `${p.m} 月 ${p.d} 日`, daySum: spent ? `共 $${n0(spent)}` : '', lines: list.map(line), any: rows.length > 0, used: s.rows.length > 0,
       waiting: P.length, cards: P.slice(0, 60).map((r) => card(s, r, now)), groups: G.slice(0, 60), sure: sure.length > 1 ? sure.reduce((a, g) => a + g.ids.length, 0) : 0,

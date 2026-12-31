@@ -12,6 +12,8 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in store.typing = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in store.typing = false }
             .tint(.mark).onAppear(perform: jump)
+            // 從小工具點進來，直接看今天和待記錄
+            .onOpenURL { _ in store.tab = .book; store.go(day: "") }
     }
     private func bind(_ k: ReferenceWritableKeyPath<Store, Bool>) -> Binding<Bool> { Binding(get: { store[keyPath: k] }, set: { store[keyPath: k] = $0 }) }
 

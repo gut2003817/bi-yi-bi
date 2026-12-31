@@ -7,7 +7,8 @@ struct Bee: View {
     enum Wear { case none, nightcap, cup, helmet, bag }
     var mood: Mood = .hi
     var wear: Wear = .none
-    static var now: Wear { let h = Calendar.current.component(.hour, from: .now); return h >= 23 || h < 5 ? .nightcap : .none }
+    static var now: Wear { at(.now) }
+    static func at(_ d: Date) -> Wear { let h = Calendar.current.component(.hour, from: d); return h >= 23 || h < 5 ? .nightcap : .none }
     static func of(_ cat: String) -> Wear { switch cat { case "咖啡飲料": .cup; case "交通": .helmet; case "購物", "生活用品", "超商": .bag; default: now } }
     @State private var flap = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -23,7 +24,7 @@ struct Bee: View {
             }
         }
         .aspectRatio(120 / 128, contentMode: .fit)
-        .onAppear { if !still, mood != .sleep { withAnimation(.easeInOut(duration: mood == .beep ? 0.2 : 0.75).repeatForever(autoreverses: true)) { flap = true } } }
+        .onAppear { if !Shelf.inWidget, !still, mood != .sleep { withAnimation(.easeInOut(duration: mood == .beep ? 0.2 : 0.75).repeatForever(autoreverses: true)) { flap = true } } }
         .accessibilityHidden(true)
     }
 
@@ -84,7 +85,7 @@ struct Bee: View {
 
 /// 預算是一罐蜂蜜，left 是還剩幾成
 struct Jar: View, Animatable {
-    var left: Double; var angle = 0.0
+    var left: Double; var angle = 0.0; var width: CGFloat = 42
     var animatableData: Double { get { left } set { left = newValue } }
     var body: some View {
         Canvas { c, size in
@@ -96,7 +97,7 @@ struct Jar: View, Animatable {
                 let d = 22 * tan(angle); l.fill(Path(svg: "M-2 \(y + 4 + d)Q11 \(y - 1 + d / 2) 22 \(y + 4)T46 \(y + 4 - d)V56H-2z"), with: .color(.honey))
             }
             c.stroke(jar, with: .color(.mark), lineWidth: 2.4); c.fill(Path(roundedRect: CGRect(x: 7, y: 5, width: 30, height: 8), cornerRadius: 3), with: .color(.mark))
-        }.frame(width: 42, height: 52).accessibilityHidden(true)
+        }.frame(width: width, height: width * 52 / 42).accessibilityHidden(true)
     }
 }
 

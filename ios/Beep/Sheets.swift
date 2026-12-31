@@ -175,3 +175,8 @@ struct BudgetSheet: View {
         if let e = store.act("budgets", ["list": list], quiet: true).error { wrong = e } else { dismiss() }
     }
 }
+
+struct CatChips: View {
+    @Binding var cat: String
+    var body: some View { Flow { ForEach(CATS, id: \.self) { c in Chip(text: c, on: c == cat) { cat = c } } } }
+}

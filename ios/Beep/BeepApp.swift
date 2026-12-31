@@ -21,15 +21,23 @@ struct BeepApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group { if testing { Color.clear } else { RootView().id(tint) } }
+            Group { if testing { Color.clear } else { root } }
                 .environment(store).environment(\.timeZone, TimeZone(identifier: "Asia/Taipei")!).environment(\.locale, Locale(identifier: "zh-Hant-TW"))
                 // 手機是英文介面時，標點也要照中文排
                 .typesettingLanguage(Locale.Language(identifier: "zh-Hant"))
                 .onChange(of: phase) { _, now in if now == .active, !testing { store.woke() } }
                 .onReceive(NotificationCenter.default.publisher(for: Core.changed)) { _ in if !testing, phase == .active { store.reload() } }
+                .onChange(of: tint) { _, _ in Core.shared.publish() }
                 .onReceive(NotificationCenter.default.publisher(for: Inbox.passed)) { _ in store.heard() }
                 .onReceive(NotificationCenter.default.publisher(for: Desk.opened)) { _ in store.tab = .book; store.go(day: "") }
         }
+    }
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-widgets") { WidgetGallery() } else { RootView().id(tint) }
+        #else
+        RootView().id(tint)
+        #endif
     }
 }
 
@@ -45,6 +53,27 @@ enum Sample {
         }
         c.act("budgets", ["list": [["name": "餐飲", "value": 3000], ["name": "咖啡飲料", "value": 800]] as [[String: Any]]])
         for n in [Notice(app: "LINE", title: "LINE錢包", body: "LINE Pay 付款 NT$ 35 付款完成。 商店名稱: 統一超商-天鑫 回饋: 1 點", at: now - 60_000), Notice(app: "示範銀行", title: "消費通知", body: "您的信用卡末四碼1234消費新臺幣35元，商店:連加*統一超商-天鑫", at: now - 30_000), Notice(app: "示範銀行", title: "消費通知", body: "您的信用卡末四碼1234消費新臺幣520元，商店:小日子", at: now - 3_600_000), Notice(app: "示範銀行", title: "安全通知", body: "您的驗證碼為 482913，請勿告訴別人", at: now - 20_000)] { c.act("ingest", n.dict) }
+    }
+}
+/// 給模擬器截圖用：把小工具照真的大小排在一起看
+struct WidgetGallery: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack(spacing: 14) { tile(GlanceBook.load()?.now, false); tile(one(waiting: 0, jar: 0.9), false) }
+                tile(GlanceBook.load()?.now, true)
+                tile(one(waiting: 12, jar: 0, over: true), true)
+                HStack(spacing: 14) { tile(one(waiting: 0, jar: 0, capped: false), false); tile(nil, false) }
+                HStack(spacing: 14) { tile(one(waiting: 3, jar: 0.4), false, plain: true); tile(one(waiting: 0, jar: 0.4), false, night: true) }
+            }.padding(.vertical, 20).frame(maxWidth: .infinity)
+        }.background(Color(UIColor.systemGray4))
+    }
+    private func one(waiting: Int, jar: Double, over: Bool = false, capped: Bool = true) -> Glance {
+        Glance(title: "12 月花了", spent: over ? "128,450" : "2,812", budget: capped ? (over ? "-12,300" : "3,420") : "還沒設", total: capped ? "一共 3,800" : "按這裡設定", jar: jar, over: over, capped: capped, waiting: waiting)
+    }
+    private func tile(_ g: Glance?, _ wide: Bool, plain: Bool = false, night: Bool = false) -> some View {
+        GlanceFace(glance: g, wide: wide, plain: plain, wear: night ? .nightcap : .none)
+            .padding(16).frame(width: wide ? 338 : 158, height: 158).background(Color.box, in: .rect(cornerRadius: 24))
     }
 }
 #endif

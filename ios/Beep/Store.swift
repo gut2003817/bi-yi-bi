@@ -116,7 +116,7 @@ final class Store {
 
     /// App 回到眼前
     func woke() {
-        Inbox.catchUp(); reload()
+        Inbox.catchUp(); reload(); Core.shared.publish()
         if came { done() } else if UserDefaults.standard.bool(forKey: "wentOut") { UserDefaults.standard.set(false, forKey: "wentOut"); trial = .back }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-sample") { return }
