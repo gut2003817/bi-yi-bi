@@ -27,10 +27,10 @@ jobs:
           set -o pipefail
           xcodebuild -version
           xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=300 -Xfrontend -warn-long-function-bodies=600' 2>&1 | grep -E "error:|warning: |BUILD" | grep -v "appintents" | sort -u
-  # 錄影要順，用比較快的機器
+  # 錄影和測試分開，快一點看到
   film:
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
