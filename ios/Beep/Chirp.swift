@@ -7,8 +7,8 @@ struct Chirp {
     let wav: Data
 
     static let scoop = Chirp(drip: 0.33, length: 0.62, buzz: 0.3, wing: (310, 420), drops: [Drop(at: 0.33, from: 340, to: 800, loud: 1, fade: 0.07)])
-    /// 錄音來自 Freesound（經 FSD50K，npm 套件 game-sound-effects 0.2.6 的 drip-2），CC0，剪出其中一滴
-    static let pour = Chirp(drip: 0.03, wav: Bundle.main.url(forResource: "drop", withExtension: "wav").flatMap { try? Data(contentsOf: $0) } ?? Data())
+    /// 錄音來自 Freesound（經 FSD50K，npm 套件 game-sound-effects 0.2.6 的 drip-4），CC0，剪出其中一滴
+    static let pour = Chirp(drip: 0.01, wav: Bundle.main.url(forResource: "drop", withExtension: "wav").flatMap { try? Data(contentsOf: $0) } ?? Data())
 
     private init(drip: Double, wav: Data) { self.drip = drip; self.wav = wav }
     private struct Drop { var at, from, to, loud, fade: Double }
