@@ -58,15 +58,15 @@ struct AddSheet: View {
         line("storefront", "在哪裡花的", $shop)
         if !hint.usual.isEmpty, shop.isEmpty { Flow { ForEach(hint.usual, id: \.self) { x in Chip(text: x, on: false, rest: .sky) { shop = x } } } }
         VStack(alignment: .leading, spacing: 10) {
-            CatChips(cat: Binding(get: { cat }, set: { picked = $0 }))
-            if !hint.why.isEmpty || !picked.isEmpty { Note(text: picked.isEmpty ? hint.why : "你選的") }
-        }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.box, in: .rect(cornerRadius: 20))
-        VStack(alignment: .leading, spacing: 10) {
             SplitRows(people: $people)
             if !share.isEmpty { Text(share).font(.subheadline.weight(.semibold)).foregroundStyle(Color.mark) }
         }
         .padding(.horizontal, 16).padding(.vertical, 11).background(Color.sky, in: .rect(cornerRadius: 20))
+        VStack(alignment: .leading, spacing: 10) {
+            CatChips(cat: Binding(get: { cat }, set: { picked = $0 }))
+            if !hint.why.isEmpty || !picked.isEmpty { Note(text: picked.isEmpty ? hint.why : "你選的") }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.box, in: .rect(cornerRadius: 20))
         line("pencil", "備註，可以不填", $note)
     }
     private func line(_ icon: String, _ hint: String, _ text: Binding<String>) -> some View {

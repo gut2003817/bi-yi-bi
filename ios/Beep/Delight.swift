@@ -128,12 +128,13 @@ struct ScoopFlight: View {
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private struct Act { var go = 0.0, dive = 0.0, leave = 0.0, tilt = 0.0, show = 0.0, pop = 0.0 }
+    struct Act: Sendable { var go = 0.0, dive = 0.0, leave = 0.0, tilt = 0.0, show = 0.0, pop = 0.0 }
 
     var body: some View {
         GeometryReader { g in
             if !still {
-                Color.clear.keyframeAnimator(initialValue: Act(), trigger: store.scoop.count) { _, a in stage(a, g) } keyframes: { _ in
+                let size = g.size, origin = g.frame(in: .global).origin, store = store
+                Color.clear.keyframeAnimator(initialValue: Act(), trigger: store.scoop.count) { _, a in FlightStage(a: a, area: size, o: origin, store: store) } keyframes: { _ in
                     KeyframeTrack(\.go) { MoveKeyframe(0); CubicKeyframe(1, duration: 0.5) }
                     KeyframeTrack(\.dive) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.5); CubicKeyframe(1, duration: 0.18); CubicKeyframe(1, duration: 0.12); CubicKeyframe(0, duration: 0.25) }
                     KeyframeTrack(\.leave) { MoveKeyframe(0); LinearKeyframe(0, duration: 1.05); CubicKeyframe(1, duration: 0.6) }
@@ -145,11 +146,16 @@ struct ScoopFlight: View {
         }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
+}
+/// 飛行途中的某一刻
+private struct FlightStage: View {
+    let a: ScoopFlight.Act, area: CGSize, o: CGPoint, store: Store
+    nonisolated init(a: ScoopFlight.Act, area: CGSize, o: CGPoint, store: Store) { self.a = a; self.area = area; self.o = o; self.store = store }
     private func mix(_ a: CGFloat, _ b: CGFloat, _ t: Double) -> CGFloat { a + (b - a) * t }
 
-    private func stage(_ a: Act, _ g: GeometryProxy) -> some View {
-        let s = store.scoop, o = g.frame(in: .global).origin
-        let jar: CGRect = s.floating ? CGRect(x: g.size.width / 2 - 33, y: 150, width: 66, height: 82) : (store.spots[.jar] ?? .zero).offsetBy(dx: -o.x, dy: -o.y)
+    var body: some View {
+        let s = store.scoop
+        let jar: CGRect = s.floating ? CGRect(x: area.width / 2 - 33, y: 150, width: 66, height: 82) : (store.spots[.jar] ?? .zero).offsetBy(dx: -o.x, dy: -o.y)
         let start = CGPoint(x: s.start.midX - o.x, y: s.start.midY - o.y)
         let over = CGPoint(x: jar.midX, y: jar.minY - 18)
         let perch = store.spots[.perch].map { CGPoint(x: $0.midX - o.x, y: $0.midY - o.y) } ?? start

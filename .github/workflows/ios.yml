@@ -49,11 +49,13 @@ jobs:
       - name: 錄下舀蜂蜜的動畫
         run: |
           xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
-          xcrun simctl launch "$SIM" com.gut2003817.beep -sample -scoop >/dev/null
-          sleep 9
+          xcrun simctl launch "$SIM" com.gut2003817.beep -sample >/dev/null
+          sleep 20
+          xcrun simctl terminate "$SIM" com.gut2003817.beep
           xcrun simctl io "$SIM" recordVideo --codec h264 --force scoop.mp4 & rec=$!
-          sleep 20; kill -INT $rec; wait $rec || true
-          avconvert --source scoop.mp4 --preset PresetMediumQuality --output small.mp4 --replace >/dev/null 2>&1 || cp scoop.mp4 small.mp4
+          sleep 2; xcrun simctl launch "$SIM" com.gut2003817.beep -sample -scoop >/dev/null
+          sleep 34; kill -INT $rec; wait $rec || true
+          avconvert --source scoop.mp4 --preset Preset1280x720 --output small.mp4 --replace >/dev/null 2>&1 || cp scoop.mp4 small.mp4
           ls -l scoop.mp4 small.mp4
           base64 -i small.mp4 | fold -w 50000 | sed 's/^/VID /'
       - name: 截圖
