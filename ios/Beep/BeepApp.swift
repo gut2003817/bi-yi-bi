@@ -25,7 +25,7 @@ struct BeepApp: App {
                 .environment(store).environment(\.timeZone, TimeZone(identifier: "Asia/Taipei")!).environment(\.locale, Locale(identifier: "zh-Hant-TW"))
                 // 手機是英文介面時，標點也要照中文排
                 .typesettingLanguage(Locale.Language(identifier: "zh-Hant"))
-                .onChange(of: phase) { _, now in if now == .active, !testing { store.woke() } }
+                .onChange(of: phase) { _, now in if testing { return }; if now == .active { store.woke() } else if now == .background { Backup.leaving() } }
                 .onReceive(NotificationCenter.default.publisher(for: Core.changed)) { _ in if !testing, phase == .active { store.reload() } }
                 .onChange(of: tint) { _, _ in Core.shared.publish() }
                 .onReceive(NotificationCenter.default.publisher(for: Inbox.passed)) { _ in store.heard() }

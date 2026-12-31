@@ -48,6 +48,8 @@ enum Inbox {
         guard let r = Core.shared.act("ingest", n.dict) else { return keep(n) }
         if let e = r.error { return "沒有記：\(e)" }
         await Ask.post(r)
+        // 就算都用通知記帳、很少打開 App，一天也會備份一次
+        await Backup.shared.run(.daily)
         return r.result == "skipped" || r.result == "full" ? "沒有記：\(r.why ?? "")" : r.said ?? ""
     }
 

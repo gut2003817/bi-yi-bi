@@ -67,6 +67,40 @@ final class BeepTests: XCTestCase {
         let b: Bill? = c.screen("bill", ["text": "12/03　統一超商　85\n12/04　全聯　120"]); XCTAssertEqual(b?.result?.billOnly.count, 2)
         XCTAssertNotNil(c.file("csv")); XCTAssertNotNil(c.file("backup")); XCTAssertNotNil(c.file("rules"))
     }
+    private func folder(_ name: String = "備份") throws -> URL {
+        let u = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: name)
+        try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
+    }
+    private func files(_ u: URL) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: u.path).sorted() }
+    func test自動備份_重裝後還原得回來() async throws {
+        let dir = try folder(); let b = Backup.shared; await b.stop()
+        let none = try await b.choose(dir); XCTAssertNil(none)
+        let empty = await b.run(.now); XCTAssertFalse(empty); XCTAssertEqual(try files(dir), [], "空的帳本不該備份")
+        Sample.fill(); let c: Count = Core.shared.screen("data")!
+        let ok = await b.run(.now); XCTAssertTrue(ok); XCTAssertEqual(try files(dir).count, 1); XCTAssertEqual(Backup.plan?.place, "備份")
+        // 同一天再存，蓋掉自己那份就好
+        Core.shared.act("add", ["amount": 50, "merchant": "全聯", "cat": "生活用品"]); await b.run(.changed); XCTAssertEqual(try files(dir).count, 1)
+        // 刪掉 App 重裝：帳和設定都沒了，選回同一個資料夾
+        await b.stop(); Core.shared.act("wipe")
+        let got = try await b.choose(dir); let f = try XCTUnwrap(got); XCTAssertNil(Core.shared.act("restore", ["text": f.text])?.error)
+        let after: Count = Core.shared.screen("data")!; XCTAssertEqual(after.count, c.count + 1)
+        // 以前那份不是這次安裝存的，不能蓋掉
+        let old = try Data(contentsOf: dir.appending(path: f.name)); await b.run(.now)
+        XCTAssertEqual(try files(dir).count, 2); XCTAssertEqual(try Data(contentsOf: dir.appending(path: f.name)), old)
+        await b.stop()
+    }
+    func test自動備份_只清自己舊的_資料夾不見會說() async throws {
+        let dir = try folder(); let b = Backup.shared; await b.stop(); Sample.fill()
+        for n in 10..<30 { try Data("x".utf8).write(to: dir.appending(path: "別的檔案-\(n).json")) }
+        _ = try await b.choose(dir); var p = try XCTUnwrap(Backup.plan)
+        for n in 10..<24 { let f = "嗶一筆-備份-2020-01-\(n).json"; p.mine.append(f); try Data("x".utf8).write(to: dir.appending(path: f)) }
+        UserDefaults.standard.set(try JSONEncoder().encode(p), forKey: "backup")
+        await b.run(.now)
+        let left = try files(dir); XCTAssertEqual(left.filter { $0.hasPrefix("別的") }.count, 20); XCTAssertEqual(left.filter { $0.hasPrefix("嗶一筆") }.count, Backup.keep); XCTAssertFalse(left.contains("嗶一筆-備份-2020-01-10.json"))
+        try FileManager.default.removeItem(at: dir)
+        let ok = await b.run(.now); XCTAssertFalse(ok); XCTAssertEqual(Backup.plan?.failed, true)
+        await b.stop()
+    }
     func test小工具拿得到數字_換月會歸零() async throws {
         XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")
         Sample.fill()

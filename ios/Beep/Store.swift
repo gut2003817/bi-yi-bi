@@ -117,6 +117,7 @@ final class Store {
     /// App 回到眼前
     func woke() {
         Inbox.catchUp(); reload(); Core.shared.publish()
+        Task { await Backup.shared.run(.daily); if Backup.plan?.failed == true, toast == nil { say("自動備份沒有存成功，到「更多」看看") } }
         if came { done() } else if UserDefaults.standard.bool(forKey: "wentOut") { UserDefaults.standard.set(false, forKey: "wentOut"); trial = .back }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-sample") { return }

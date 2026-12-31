@@ -58,6 +58,6 @@ jobs:
             sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
             echo "SHOT-$1 $(base64 -i shot.jpg | tr -d '\n')"
           }
-          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot widgets -widgets; shot data -data; shot add -add; shot edit -edit
+          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot widgets -widgets; shot data -data; shot backup -backup; shot add -add; shot edit -edit
           xcrun simctl ui "$SIM" appearance dark
           shot darkhome ""; shot darkwidgets -widgets

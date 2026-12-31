@@ -13,9 +13,13 @@ struct MoreView: View {
                 row(.bring, "從載具發票帶進來", "付現的也有，連買了什麼都知道", "doc.text")
                 row(.bill, "跟帳單對帳", "貼上信用卡或銀行明細，找出漏記和記錯的", "checklist")
                 row(.rules, "分類怎麼猜的", "看你教過它什麼，自己加規則", "tag")
-                row(.data, "資料和外觀", "備份、還原、輔色、清除全部", "externaldrive")
+                row(.data, "資料和外觀", backup, "externaldrive")
             }
         }
+    }
+    private var backup: String {
+        guard let p = Backup.plan else { return "自動備份還沒開，點進來設定" }
+        return p.failed ? "自動備份沒有存成功，點進來看看" : "備份、還原、輔色、清除全部"
     }
     private func row(_ r: Route, _ a: String, _ b: String, _ icon: String) -> some View {
         NavigationLink(value: r) {
@@ -200,8 +204,9 @@ struct DataPage: View {
     var body: some View {
         Page {
             Text(Core.shared.saved ? "存在這支手機裡。" : "手機空間不夠，剛剛的沒有存到。").font(.headline)
-            Text("沒有同步到雲端，也不會傳到別的地方。換手機或刪掉 App 之前，記得先匯出備份。通知原文留到你按記錄為止，九碼以上的數字會先遮掉。")
-            Head(text: "備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
+            Text("除了你自己選的備份資料夾，不會傳到別的地方。通知原文留到你按記錄為止，九碼以上的數字會先遮掉。")
+            Head(text: "自動備份"); BackupBox()
+            Head(text: "手動備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
             HStack { Button("匯出全部") { share = ShareFile("backup") }.buttonStyle(PlainBox()); Button("從備份還原") { choosing = true }.buttonStyle(PlainBox()) }
             Head(text: "外觀和聲音"); Toggle("記帳時嗶一聲", isOn: $sound).toggleStyle(BeeToggle())
             HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
@@ -211,7 +216,7 @@ struct DataPage: View {
         .navigationTitle("資料和外觀").onAppear(perform: load).onChange(of: store.tick) { _, _ in load() }
         .sheet(item: $share) { ShareSheet(file: $0) }
         .fileImporter(isPresented: $choosing, allowedContentTypes: texts) { x in if let t = read(x) { store.act("restore", ["text": t]) } }
-        .confirmationDialog("真的要全部清掉嗎？\(count) 筆帳都會刪掉，不能復原。", isPresented: $sure, titleVisibility: .visible) { Button("全部清掉", role: .destructive) { store.act("wipe"); store.tab = .book }; Button("先不要", role: .cancel) {} }
+        .confirmationDialog("真的要全部清掉嗎？\(count) 筆帳都會刪掉，不能復原。", isPresented: $sure, titleVisibility: .visible) { Button("全部清掉", role: .destructive) { store.act("wipe"); Task { await Backup.shared.forget() }; store.tab = .book }; Button("先不要", role: .cancel) {} }
     }
     private func load() { if let c: Count = Core.shared.screen("data") { count = c.count } }
 }
