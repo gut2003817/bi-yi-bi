@@ -28,8 +28,8 @@ struct RootView: View {
         .background(Color.paper.ignoresSafeArea())
         .background(GeometryReader { g in Color.clear.onAppear { tall = g.size.height }.onChange(of: g.size.height) { _, h in if !store.typing { tall = h } } })
         .animation(.snappy, value: store.home?.waiting)
-        .overlay { ScoopFlight() }
         .overlay(alignment: .top) { if let t = store.toast { ToastView(toast: t).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)) } }
+        .overlay { ScoopFlight() }
     }
     private var stack: some View {
         NavigationStack(path: Binding(get: { store.path }, set: { store.path = $0 })) {
