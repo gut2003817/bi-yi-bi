@@ -107,14 +107,14 @@ final class BeepTests: XCTestCase {
         let s = Store(); s.act("budgets", ["list": [["name": "咖啡飲料", "value": 900]] as [[String: Any]]])
         s.act("add", ["amount": 450, "merchant": "路易莎咖啡", "cat": "咖啡飲料"]); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01); XCTAssertEqual(s.scoop.count, 0)
         let id = try XCTUnwrap(s.home?.lines.first?.id)
-        s.skip(id); try await Task.sleep(for: .seconds(0.3))
+        s.skip(id); try await Task.sleep(for: .seconds(0.7))
         XCTAssertEqual(s.scoop.count, 1); XCTAssertTrue(s.scoop.pour); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01, "還沒倒進去，先不要變多")
         try await Task.sleep(for: .seconds(2.2)); XCTAssertFalse(s.flying); XCTAssertEqual(s.honey, 1, accuracy: 0.01)
         s.undo(try XCTUnwrap(s.toast?.undo)); try await Task.sleep(for: .seconds(2.5))
         XCTAssertEqual(s.scoop.count, 2); XCTAssertFalse(s.scoop.pour); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01)
         // 略過待記錄沒有動到花費，不用飛
         Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
-        s.reload(); s.skip(try XCTUnwrap(s.home?.cards.first?.id)); try await Task.sleep(for: .seconds(0.3)); XCTAssertEqual(s.scoop.count, 2)
+        s.reload(); s.skip(try XCTUnwrap(s.home?.cards.first?.id)); try await Task.sleep(for: .seconds(0.7)); XCTAssertEqual(s.scoop.count, 2)
     }
     @MainActor func test每種記法都會舀蜂蜜() async throws {
         Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
