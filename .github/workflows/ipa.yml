@@ -1,0 +1,21 @@
+name: AltStore 安裝檔
+on:
+  workflow_dispatch:
+  push:
+    branches: [altstore]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/ipa.sh "$PWD/Beep.ipa"
+      - name: 檢查
+        run: |
+          xcodebuild -version; ls -l Beep.ipa; unzip -l Beep.ipa | tail -40
+          shasum -a 256 Beep.ipa
+          base64 -i Beep.ipa | fold -w 50000 | sed 's/^/IPA /'
