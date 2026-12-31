@@ -102,7 +102,7 @@ final class BeepTests: XCTestCase {
         let ok = await b.run(.now); XCTAssertFalse(ok); XCTAssertEqual(Backup.plan?.failed, true)
         await b.stop()
     }
-    func test記帳的聲音播得出來() throws { XCTAssertEqual(try AVAudioPlayer(data: Chirp.scoop.wav).duration, 0.62, accuracy: 0.02); XCTAssertEqual(try AVAudioPlayer(data: Chirp.pour.wav).duration, 0.95, accuracy: 0.02) }
+    func test記帳的聲音播得出來() throws { XCTAssertEqual(try AVAudioPlayer(data: Chirp.scoop.wav).duration, 0.62, accuracy: 0.02); XCTAssertEqual(try AVAudioPlayer(data: Chirp.pour.wav).duration, 0.32, accuracy: 0.02) }
     @MainActor func test刪掉紀錄會把蜂蜜放回去() async throws {
         let s = Store(); s.act("budgets", ["list": [["name": "咖啡飲料", "value": 900]] as [[String: Any]]])
         s.act("add", ["amount": 450, "merchant": "路易莎咖啡", "cat": "咖啡飲料"]); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01); XCTAssertEqual(s.scoop.count, 0)

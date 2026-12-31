@@ -1,30 +1,32 @@
 import AVFoundation
 
-/// 記好一筆的聲音「舀一口」，和刪掉時的「放回去」。都是先嗡一下，再一滴蜂蜜。用算的，不用音檔
+/// 記好一筆的聲音「舀一口」，和刪掉時的「放回去」。舀是先嗡一下再一滴，放回去只有滴的聲音。用算的，不用音檔
 struct Chirp {
     /// 滴下去的那一刻，動畫要對準它
     let drip: Double
     let wav: Data
 
     static let scoop = Chirp(drip: 0.33, length: 0.62, buzz: 0.3, wing: (310, 420), drops: [Drop(at: 0.33, from: 340, to: 800, loud: 1, fade: 0.07)])
-    /// 音高反過來往下，聽起來是掉進去，後面再跟一小滴
-    static let pour = Chirp(drip: 0.55, length: 0.95, buzz: 0.52, wing: (420, 320), drops: [Drop(at: 0.55, from: 760, to: 360, loud: 1, fade: 0.09), Drop(at: 0.67, from: 640, to: 420, loud: 0.45, fade: 0.06)])
+    /// 一滴掉進罐子，後面跟一小滴
+    static let pour = Chirp(drip: 0.01, length: 0.32, buzz: nil, drops: [Drop(at: 0.01, from: 330, to: 760, loud: 1, fade: 0.06), Drop(at: 0.13, from: 480, to: 900, loud: 0.35, fade: 0.035)])
 
     private struct Drop { var at, from, to, loud, fade: Double }
     private static let rate = 44100.0
 
-    private init(drip: Double, length: Double, buzz long: Double, wing pitch: (Double, Double), drops: [Drop]) {
+    private init(drip: Double, length: Double, buzz: Double?, wing pitch: (Double, Double) = (0, 0), drops: [Drop]) {
         let rate = Chirp.rate, n = Int(rate * length)
         var out = [Double](repeating: 0, count: n), wing = 0.0, turn = drops.map { _ in 0.0 }
         for i in 0..<n {
             let t = Double(i) / rate
-            // 高的諧波比較小聲，才不刺耳
-            let f = pitch.0 + (pitch.1 - pitch.0) * min(1, t / long)
-            wing += 2 * .pi * f / rate
-            var buzz = 0.0
-            for k in 1...8 where Double(k) * f < 2600 { buzz += sin(Double(k) * wing) / pow(Double(k), 1.2) }
-            buzz *= 0.7 + 0.3 * sin(2 * .pi * 34 * t)
-            buzz *= min(1, t / 0.04) * max(0, min(1, (long - t) / 0.1))
+            var hum = 0.0
+            if let long = buzz {
+                // 高的諧波比較小聲，才不刺耳
+                let f = pitch.0 + (pitch.1 - pitch.0) * min(1, t / long)
+                wing += 2 * .pi * f / rate
+                for k in 1...8 where Double(k) * f < 2600 { hum += sin(Double(k) * wing) / pow(Double(k), 1.2) }
+                hum *= 0.7 + 0.3 * sin(2 * .pi * 34 * t)
+                hum *= min(1, t / 0.04) * max(0, min(1, (long - t) / 0.1))
+            }
             var plop = 0.0
             for (j, d) in drops.enumerated() where t > d.at {
                 let s = t - d.at
@@ -32,7 +34,7 @@ struct Chirp {
                 plop += d.loud * sin(turn[j]) * min(1, s / 0.004) * exp(-s / d.fade)
             }
             let tail = min(1, Double(n - 1 - i) / (rate * 0.015))
-            out[i] = (0.55 * buzz + plop) * tail
+            out[i] = (0.55 * hum + plop) * tail
         }
         let peak = out.map(abs).max() ?? 1
         self.drip = drip; wav = Chirp.pack(out.map { Int16($0 / peak * 9800) })
