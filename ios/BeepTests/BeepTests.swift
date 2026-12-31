@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import XCTest
 @testable import Beep
@@ -100,6 +101,14 @@ final class BeepTests: XCTestCase {
         try FileManager.default.removeItem(at: dir)
         let ok = await b.run(.now); XCTAssertFalse(ok); XCTAssertEqual(Backup.plan?.failed, true)
         await b.stop()
+    }
+    func test記帳的聲音播得出來() throws { let p = try AVAudioPlayer(data: Chirp.wav); XCTAssertEqual(p.duration, 0.62, accuracy: 0.02) }
+    @MainActor func test每種記法都會舀蜂蜜() async throws {
+        Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
+        let s = Store(); s.record(s.home!.cards[0]); try await Task.sleep(for: .seconds(0.3)); XCTAssertEqual(s.scoop.count, 1, "沒設預算也要有")
+        s.act("add", ["amount": 50, "merchant": "全聯", "cat": "生活用品"], beep: true, quiet: true); try await Task.sleep(for: .seconds(1)); XCTAssertEqual(s.scoop.count, 2)
+        s.act("budgets", ["list": [["name": "餐飲", "value": 1000]] as [[String: Any]]]); s.act("add", ["amount": 500, "merchant": "阿義小館", "cat": "餐飲"], beep: true); try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(s.scoop.count, 3); XCTAssertEqual(s.scoop.to, s.home!.jar); XCTAssertGreaterThan(s.scoop.from, s.scoop.to)
     }
     func test小工具拿得到數字_換月會歸零() async throws {
         XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")

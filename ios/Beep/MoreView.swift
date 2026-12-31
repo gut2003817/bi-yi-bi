@@ -208,7 +208,7 @@ struct DataPage: View {
             Head(text: "自動備份"); BackupBox()
             Head(text: "手動備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
             HStack { Button("匯出全部") { share = ShareFile("backup") }.buttonStyle(PlainBox()); Button("從備份還原") { choosing = true }.buttonStyle(PlainBox()) }
-            Head(text: "外觀和聲音"); Toggle("記帳時嗶一聲", isOn: $sound).toggleStyle(BeeToggle())
+            Head(text: "外觀和聲音"); Toggle("記帳時出聲音", isOn: $sound).toggleStyle(BeeToggle())
             HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
             Head(text: "清除全部"); Text("帳目、規則、習慣和預算都會刪掉，不能復原。")
             Button("清除全部") { sure = true }.buttonStyle(PlainBox()).foregroundStyle(Color.bad)

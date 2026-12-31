@@ -55,7 +55,7 @@ private struct Cards: View {
             Spacer(minLength: 0)
         }
         .modifier(Box())
-        .overlay(alignment: .bottomTrailing) { HoneyJar(left: home.jar, scoop: store.scoop).padding(12) }
+        .overlay(alignment: .bottomTrailing) { HoneyJar(left: home.jar).padding(12) }
     }
     private func small(_ t: String) -> some View { Text(t).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
     private func big(_ t: String, _ c: Color) -> some View { Text(t).font(.title.weight(.heavy)).foregroundStyle(c).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6) }

@@ -24,7 +24,7 @@ final class Store {
     /// 帳本每改一次就加一，其他頁看到它變了就重新讀
     var tick = 0
     var hop = 0
-    var scoop = 0
+    var scoop = Scoop()
     var typing = false
     @ObservationIgnored private var hush: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
@@ -44,13 +44,14 @@ final class Store {
     func act(_ name: String, _ a: [String: Any] = [:], beep: Bool = false, quiet: Bool = false) -> Core.Out {
         let r = Core.shared.act(name, a) ?? Core.Out(error: "帳本還打不開，解鎖手機後再試一次")
         if let e = r.error { if !quiet { say(e) }; UINotificationFeedbackGenerator().notificationOccurred(.warning); return r }
+        let was = home?.jar ?? 0
         reload()
         var ids: [String] = []
         if let id = a["id"] as? String { ids = [id] }
         for g in a["list"] as? [[String: Any]] ?? [] { ids += g["ids"] as? [String] ?? [] }
         Ask.clear(ids, left: r.waiting ?? 0)
         if !Core.shared.saved { say("手機空間不夠，剛剛的沒有存到") } else if let s = r.say { say(s, undo: r.undo) }
-        if beep { self.beep() } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        if beep { celebrate(from: was, wait: quiet ? 0.45 : 0) } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         return r
     }
     func say(_ text: String, undo: String? = nil) {
@@ -64,28 +65,28 @@ final class Store {
         guard c.hasAmount else { editing = c.id; return }
         let d = drafts[c.id]; var p: [String: Any] = ["note": (d?.note ?? c.note).trimmingCharacters(in: .whitespacesAndNewlines)]
         if c.spend { p["cat"] = d?.cat ?? c.cat }
-        if act("confirm", ["id": c.id, "patch": p], beep: true).error == nil { drafts[c.id] = nil; if c.spend, (home?.jar ?? 0) > 0 { scoop += 1 } }
+        if act("confirm", ["id": c.id, "patch": p], beep: true).error == nil { drafts[c.id] = nil }
     }
     func skip(_ id: String) { if act("drop", ["id": id]).error == nil { drafts[id] = nil } }
 
-    /// 短短一聲「嗶」，靜音模式時不出聲
-    func beep() {
-        hop += 1; UINotificationFeedbackGenerator().notificationOccurred(.success)
-        guard UserDefaults.standard.object(forKey: "sound") as? Bool ?? true else { return }
-        if player == nil { player = try? AVAudioPlayer(data: Self.tone()); try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
-        player?.currentTime = 0; player?.play()
-    }
-    private static func tone() -> Data {
-        let rate = 44100.0, n = Int(rate * 0.15); var pcm = Data()
-        for i in 0..<n {
-            let t = Double(i) / rate, edge = min(1, min(t / 0.01, (0.15 - t) / 0.03))
-            withUnsafeBytes(of: Int16(sin(2 * .pi * 1760 * t) * edge * 5000).littleEndian) { pcm.append(contentsOf: $0) }
+    /// 記好了：小嗶舀一口蜂蜜，配上聲音。wait 是等「記一筆」那頁先收起來
+    private func celebrate(from: Double, wait: Double) {
+        Task {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            let to = home?.jar ?? 0
+            // 沒設預算時畫一罐示意的；花得少時也至少降一點，才看得出舀過
+            scoop = home?.capped == true ? Scoop(count: scoop.count + 1, from: from < to ? from : min(1, max(from, to + 0.12)), to: to) : Scoop(count: scoop.count + 1)
+            hop += 1; UINotificationFeedbackGenerator().notificationOccurred(.success)
+            chirp()
         }
-        var d = Data("RIFF".utf8)
-        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        put(UInt32(36 + pcm.count)); d.append(Data("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(44100)); put(UInt32(88200)); put(UInt16(2)); put(UInt16(16))
-        d.append(Data("data".utf8)); put(UInt32(pcm.count)); d.append(pcm)
-        return d
+    }
+    /// 靜音模式時不出聲
+    private func chirp() {
+        guard UserDefaults.standard.object(forKey: "sound") as? Bool ?? true else { return }
+        if player == nil { player = try? AVAudioPlayer(data: Chirp.wav); try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers); player?.prepareToPlay() }
+        guard let player else { return }
+        player.stop(); player.currentTime = 0
+        player.play(atTime: player.deviceCurrentTime + ScoopScene.dip - Chirp.drip)
     }
 
     // MARK: 測試捷徑

@@ -82,24 +82,48 @@ final class Slosh {
     }
 }
 
-/// 預算罐。每記一筆，小嗶就飛來舀走一口，蜂蜜降下來
+/// 首頁的預算罐，手機傾斜時蜂蜜會晃
 struct HoneyJar: View {
-    var left: Double; var scoop: Int
+    var left: Double
     @State private var slosh = Slosh()
-    @Environment(\.accessibilityReduceMotion) private var still
-    private struct Fly { var x = 60.0, y = 150.0, show = 0.0, tilt = 0.0 }
     var body: some View {
-        Jar(left: left, angle: slosh.angle).animation(.smooth(duration: 0.9).delay(0.45), value: left)
-            .overlay(alignment: .top) {
-                if !still {
-                    Bee(mood: .beep).frame(width: 34).keyframeAnimator(initialValue: Fly(), trigger: scoop) { v, f in v.offset(x: f.x, y: f.y).rotationEffect(.degrees(f.tilt)).opacity(f.show) } keyframes: { _ in
-                        KeyframeTrack(\.x) { CubicKeyframe(4, duration: 0.45); CubicKeyframe(2, duration: 0.45); CubicKeyframe(-150, duration: 0.55); MoveKeyframe(60) }
-                        KeyframeTrack(\.y) { CubicKeyframe(-30, duration: 0.45); SpringKeyframe(-12, duration: 0.22); SpringKeyframe(-32, duration: 0.23); CubicKeyframe(-120, duration: 0.55); MoveKeyframe(150) }
-                        KeyframeTrack(\.show) { LinearKeyframe(1, duration: 0.12); LinearKeyframe(1, duration: 1.05); LinearKeyframe(0, duration: 0.28) }
-                        KeyframeTrack(\.tilt) { CubicKeyframe(-10, duration: 0.45); CubicKeyframe(24, duration: 0.22); CubicKeyframe(0, duration: 0.23); CubicKeyframe(-16, duration: 0.55) }
-                    }.allowsHitTesting(false)
-                }
-            }
+        Jar(left: left, angle: slosh.angle).animation(.smooth(duration: 0.9).delay(ScoopScene.dip), value: left)
             .onAppear { slosh.start() }.onDisappear { slosh.stop() }
     }
 }
+
+/// 每記好一筆，畫面中間就跳出蜂蜜罐，小嗶飛來舀走一口。
+/// 不管有沒有設預算、首頁捲到哪裡、從哪裡記的，都看得到；不擋手指，1.9 秒後自己收掉
+struct ScoopScene: View {
+    /// 低頭舀的那一刻，聲音的「滴」和蜂蜜下降都對準這裡
+    static let dip = 0.62
+    var scoop: Scoop
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private struct Act { var x = 104.0, y = 96.0, tilt = 0.0, pop = 0.6, show = 0.0, level = 0.0 }
+
+    var body: some View {
+        if !still {
+            Color.clear.frame(width: 172, height: 188)
+                .keyframeAnimator(initialValue: Act(), trigger: scoop.count) { _, a in stage(a) } keyframes: { _ in
+                    KeyframeTrack(\.x) { MoveKeyframe(104); LinearKeyframe(104, duration: 0.1); CubicKeyframe(4, duration: 0.42); CubicKeyframe(2, duration: 0.5); CubicKeyframe(-190, duration: 0.6) }
+                    KeyframeTrack(\.y) { MoveKeyframe(96); LinearKeyframe(96, duration: 0.1); CubicKeyframe(-34, duration: 0.42); CubicKeyframe(-12, duration: 0.18); CubicKeyframe(-38, duration: 0.32); CubicKeyframe(-150, duration: 0.6) }
+                    KeyframeTrack(\.tilt) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.1); CubicKeyframe(-10, duration: 0.42); CubicKeyframe(24, duration: 0.18); CubicKeyframe(0, duration: 0.32); CubicKeyframe(-16, duration: 0.6) }
+                    KeyframeTrack(\.pop) { MoveKeyframe(0.6); SpringKeyframe(1, duration: 0.3, spring: .bouncy); LinearKeyframe(1, duration: 1.35); CubicKeyframe(0.8, duration: 0.25) }
+                    KeyframeTrack(\.show) { MoveKeyframe(0); LinearKeyframe(1, duration: 0.12); LinearKeyframe(1, duration: 1.53); LinearKeyframe(0, duration: 0.25) }
+                    KeyframeTrack(\.level) { MoveKeyframe(0); LinearKeyframe(0, duration: Self.dip); CubicKeyframe(1, duration: 0.5) }
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+    private func stage(_ a: Act) -> some View {
+        let left = scoop.from + (scoop.to - scoop.from) * a.level
+        return ZStack {
+            RoundedRectangle(cornerRadius: 34).fill(Color.box).shadow(color: .black.opacity(0.16), radius: 18, y: 6)
+            Jar(left: left, width: 78).offset(y: 34)
+            Bee(mood: .beep).frame(width: 64).rotationEffect(.degrees(a.tilt)).offset(x: a.x, y: a.y)
+        }
+        .frame(width: 172, height: 188).scaleEffect(a.pop).opacity(a.show)
+    }
+}
+struct Scoop: Equatable { var count = 0, from = 0.7, to = 0.58 }
