@@ -54,7 +54,7 @@ final class Store {
         let r = Core.shared.act(name, a) ?? Core.Out(error: "帳本還打不開，解鎖手機後再試一次")
         if let e = r.error { if !quiet { say(e) }; UINotificationFeedbackGenerator().notificationOccurred(.warning); return r }
         let was = honey, sheet = spots[.sheet], start = sheet.map { CGRect(x: $0.midX - 80, y: UIScreen.main.bounds.maxY - 70, width: 60, height: 60) } ?? spots[.perch]
-        if beep { holding = true; leaving = true }
+        if beep { holding = true; leaving = !UIAccessibility.isReduceMotionEnabled }
         reload()
         var ids: [String] = []
         if let id = a["id"] as? String { ids = [id] }
