@@ -26,7 +26,7 @@ struct GlanceFace: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if g.capped { soft(left(g)).privacySensitive() }
                     pill(g)
-                }
+                }.layoutPriority(1)
                 Spacer(minLength: 0)
                 if !plain { honey(g, 36) }
             }
