@@ -1,32 +1,31 @@
 import AVFoundation
 
-/// 記好一筆的聲音「舀一口」，和刪掉時的「放回去」。舀是先嗡一下再一滴，放回去只有滴的聲音。用算的，不用音檔
+/// 記好一筆的聲音「舀一口」，和刪掉時的「放回去」。舀是先嗡一下再一滴，用算的。放回去是真的水滴錄音
 struct Chirp {
     /// 滴下去的那一刻，動畫要對準它
     let drip: Double
     let wav: Data
 
     static let scoop = Chirp(drip: 0.33, length: 0.62, buzz: 0.3, wing: (310, 420), drops: [Drop(at: 0.33, from: 340, to: 800, loud: 1, fade: 0.07)])
-    /// 一滴掉進罐子，後面跟一小滴
-    static let pour = Chirp(drip: 0.01, length: 0.32, buzz: nil, drops: [Drop(at: 0.01, from: 330, to: 760, loud: 1, fade: 0.06), Drop(at: 0.13, from: 480, to: 900, loud: 0.35, fade: 0.035)])
+    /// 錄音來自 Freesound（經 FSD50K，npm 套件 game-sound-effects 0.2.6 的 drip-2），CC0，剪出其中一滴
+    static let pour = Chirp(drip: 0.03, wav: Bundle.main.url(forResource: "drop", withExtension: "wav").flatMap { try? Data(contentsOf: $0) } ?? Data())
 
+    private init(drip: Double, wav: Data) { self.drip = drip; self.wav = wav }
     private struct Drop { var at, from, to, loud, fade: Double }
     private static let rate = 44100.0
 
-    private init(drip: Double, length: Double, buzz: Double?, wing pitch: (Double, Double) = (0, 0), drops: [Drop]) {
+    private init(drip: Double, length: Double, buzz long: Double, wing pitch: (Double, Double), drops: [Drop]) {
         let rate = Chirp.rate, n = Int(rate * length)
         var out = [Double](repeating: 0, count: n), wing = 0.0, turn = drops.map { _ in 0.0 }
         for i in 0..<n {
             let t = Double(i) / rate
+            // 高的諧波比較小聲，才不刺耳
+            let f = pitch.0 + (pitch.1 - pitch.0) * min(1, t / long)
+            wing += 2 * .pi * f / rate
             var hum = 0.0
-            if let long = buzz {
-                // 高的諧波比較小聲，才不刺耳
-                let f = pitch.0 + (pitch.1 - pitch.0) * min(1, t / long)
-                wing += 2 * .pi * f / rate
-                for k in 1...8 where Double(k) * f < 2600 { hum += sin(Double(k) * wing) / pow(Double(k), 1.2) }
-                hum *= 0.7 + 0.3 * sin(2 * .pi * 34 * t)
-                hum *= min(1, t / 0.04) * max(0, min(1, (long - t) / 0.1))
-            }
+            for k in 1...8 where Double(k) * f < 2600 { hum += sin(Double(k) * wing) / pow(Double(k), 1.2) }
+            hum *= 0.7 + 0.3 * sin(2 * .pi * 34 * t)
+            hum *= min(1, t / 0.04) * max(0, min(1, (long - t) / 0.1))
             var plop = 0.0
             for (j, d) in drops.enumerated() where t > d.at {
                 let s = t - d.at
