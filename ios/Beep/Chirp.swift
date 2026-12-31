@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 
 /// 記好一筆的聲音「舀一口」：小嗶嗡一下飛過來，再滴一滴蜂蜜。用算的，不用音檔。
 /// drip 是滴下去的那一刻，動畫要對準它
@@ -39,5 +39,30 @@ enum Chirp {
         put(UInt32(44100)); put(UInt32(88200)); put(UInt16(2)); put(UInt16(16))
         d.append(Data("data".utf8)); put(UInt32(s.count * 2)); s.forEach { put($0) }
         return d
+    }
+}
+
+/// 準備和播放聲音都不在主執行緒，第一次播要等系統開喇叭，放在主執行緒動畫會停住
+final class Speaker: @unchecked Sendable {
+    static let shared = Speaker()
+    private let line = DispatchQueue(label: "beep.speaker", qos: .userInitiated)
+    private var player: AVAudioPlayer?
+
+    func warm() { line.async { self.ready() } }
+    func play(after wait: Double) {
+        guard UserDefaults.standard.object(forKey: "sound") as? Bool ?? true else { return }
+        let due = Date.now.addingTimeInterval(wait)
+        line.async {
+            guard let p = self.ready() else { return }
+            p.stop(); p.currentTime = 0
+            p.play(atTime: p.deviceCurrentTime + max(0, due.timeIntervalSinceNow))
+        }
+    }
+    @discardableResult private func ready() -> AVAudioPlayer? {
+        if player == nil {
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+            player = try? AVAudioPlayer(data: Chirp.wav); player?.prepareToPlay()
+        }
+        return player
     }
 }

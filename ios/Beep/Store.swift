@@ -29,14 +29,15 @@ final class Store {
     var honey = 0.0
     /// 小嗶飛出去時，原本停的地方要空著
     var flying = false
+    /// 從按下記錄就算，待記錄上面那隻先收起來，不然會同時有兩隻
+    var leaving = false
     @ObservationIgnored private var holding = false
     @ObservationIgnored private var show: Task<Void, Never>?
     @ObservationIgnored var spots: [Spot: CGRect] = [:]
     var typing = false
     @ObservationIgnored private var hush: Task<Void, Never>?
-    @ObservationIgnored private var player: AVAudioPlayer?
 
-    init() { reload() }
+    init() { reload(); Speaker.shared.warm() }
 
     func reload(step: Int = 0) {
         let was = home?.waiting ?? 0
@@ -52,15 +53,15 @@ final class Store {
     func act(_ name: String, _ a: [String: Any] = [:], beep: Bool = false, quiet: Bool = false) -> Core.Out {
         let r = Core.shared.act(name, a) ?? Core.Out(error: "帳本還打不開，解鎖手機後再試一次")
         if let e = r.error { if !quiet { say(e) }; UINotificationFeedbackGenerator().notificationOccurred(.warning); return r }
-        let was = honey, sheet = spots[.sheet], start = sheet ?? spots[.perch]
-        if beep { holding = true }
+        let was = honey, sheet = spots[.sheet], start = sheet.map { CGRect(x: $0.midX - 80, y: UIScreen.main.bounds.maxY - 70, width: 60, height: 60) } ?? spots[.perch]
+        if beep { holding = true; leaving = true }
         reload()
         var ids: [String] = []
         if let id = a["id"] as? String { ids = [id] }
         for g in a["list"] as? [[String: Any]] ?? [] { ids += g["ids"] as? [String] ?? [] }
         Ask.clear(ids, left: r.waiting ?? 0)
         if !Core.shared.saved { say("手機空間不夠，剛剛的沒有存到") } else if let s = r.say { say(s, undo: r.undo) }
-        if beep { celebrate(start, back: sheet == nil, from: was, wait: quiet || name == "bring" ? 0.35 : 0) } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        if beep { celebrate(start, from: was, wait: quiet || name == "bring" ? 0.35 : 0) } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         return r
     }
     func say(_ text: String, undo: String? = nil) {
@@ -79,7 +80,7 @@ final class Store {
     func skip(_ id: String) { if act("drop", ["id": id]).error == nil { drafts[id] = nil } }
 
     /// 記好了：小嗶從 start 飛去舀一口蜂蜜，配上聲音。wait 是等「記一筆」那頁先收起來
-    private func celebrate(_ start: CGRect?, back: Bool, from: Double, wait: Double) {
+    private func celebrate(_ start: CGRect?, from: Double, wait: Double) {
         show?.cancel()
         show = Task {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
@@ -87,10 +88,10 @@ final class Store {
             let screen = UIScreen.main.bounds, capped = home?.capped == true, to = home?.jar ?? 0
             let perch = spots[.perch], top = perch.map { $0.midY } ?? screen.maxY - 120
             let seen = tab == .book && path.isEmpty && spots[.jar].map { $0.minY > 90 && $0.maxY < top } == true
-            let back = back && start != nil && tab == .book && (home?.waiting ?? 0) > 0
+            let back = start != nil && perch != nil && tab == .book && (home?.waiting ?? 0) > 0
             scoop = Scoop(count: scoop.count + 1, start: start.map { $0.midY > 70 && $0.midY < screen.maxY ? $0 : CGRect(x: screen.maxX - 110, y: 100, width: 60, height: 60) } ?? CGRect(x: screen.maxX, y: screen.midY, width: 60, height: 60), returns: back, floating: !seen)
             flying = !UIAccessibility.isReduceMotionEnabled; hop += 1
-            UINotificationFeedbackGenerator().notificationOccurred(.success); chirp()
+            UINotificationFeedbackGenerator().notificationOccurred(.success); Speaker.shared.play(after: ScoopFlight.dip - Chirp.drip)
             // 沒設預算時罐子是空的，先裝一點示意，舀完再收掉
             withAnimation(.smooth(duration: 0.3)) { honey = capped ? from : 0.6 }
             let low = capped ? to : 0.48
@@ -99,19 +100,12 @@ final class Store {
             guard await nap(0.24) else { return }
             withAnimation(.spring(duration: 0.6, bounce: 0.4)) { honey = low }
             guard await nap(ScoopFlight.length - ScoopFlight.dip - 0.24) else { return }
-            flying = false; holding = false
+            flying = false; leaving = false; holding = false
             withAnimation(.smooth(duration: 0.4)) { honey = home?.jar ?? 0 }
         }
     }
     private func nap(_ s: Double) async -> Bool { try? await Task.sleep(for: .seconds(s)); return !Task.isCancelled }
     /// 靜音模式時不出聲
-    private func chirp() {
-        guard UserDefaults.standard.object(forKey: "sound") as? Bool ?? true else { return }
-        if player == nil { player = try? AVAudioPlayer(data: Chirp.wav); try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers); player?.prepareToPlay() }
-        guard let player else { return }
-        player.stop(); player.currentTime = 0
-        player.play(atTime: player.deviceCurrentTime + ScoopFlight.dip - Chirp.drip)
-    }
 
     // MARK: 測試捷徑
     enum Trial { case idle, back, wait, passed, denied, timeout }

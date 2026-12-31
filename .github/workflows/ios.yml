@@ -27,6 +27,35 @@ jobs:
           set -o pipefail
           xcodebuild -version
           xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=300 -Xfrontend -warn-long-function-bodies=600' 2>&1 | grep -E "error:|warning: |BUILD" | grep -v "appintents" | sort -u
+  # 錄影要順，用比較快的機器
+  film:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 選一台模擬器
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | tail -5
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];r=sorted([k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])],key=lambda k:[int(x) for x in k.split('iOS-')[1].split('-')])[-1];print([x['udid'] for x in d[r] if 'iPhone' in x['name']][0])")
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: 編譯給模擬器
+        run: xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|BUILD"
+      - name: 錄下舀蜂蜜的動畫
+        run: |
+          xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
+          xcrun simctl launch "$SIM" com.gut2003817.beep -sample >/dev/null
+          sleep 20
+          xcrun simctl terminate "$SIM" com.gut2003817.beep
+          xcrun simctl io "$SIM" recordVideo --codec h264 --force scoop.mp4 & rec=$!
+          sleep 2; xcrun simctl launch "$SIM" com.gut2003817.beep -sample -scoop >/dev/null
+          sleep 34; kill -INT $rec; wait $rec || true
+          avconvert --source scoop.mp4 --preset Preset1280x720 --output small.mp4 --replace >/dev/null 2>&1 || cp scoop.mp4 small.mp4
+          ls -l scoop.mp4 small.mp4
+          base64 -i small.mp4 | fold -w 50000 | sed 's/^/VID /'
   test:
     runs-on: macos-15-intel
     timeout-minutes: 45
@@ -46,18 +75,6 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGN_IDENTITY=- -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 60 2>&1 | grep --line-buffered -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed|exceeded" | grep --line-buffered -v "WebPage::\|ProcessAssertion"
-      - name: 錄下舀蜂蜜的動畫
-        run: |
-          xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
-          xcrun simctl launch "$SIM" com.gut2003817.beep -sample >/dev/null
-          sleep 20
-          xcrun simctl terminate "$SIM" com.gut2003817.beep
-          xcrun simctl io "$SIM" recordVideo --codec h264 --force scoop.mp4 & rec=$!
-          sleep 2; xcrun simctl launch "$SIM" com.gut2003817.beep -sample -scoop >/dev/null
-          sleep 34; kill -INT $rec; wait $rec || true
-          avconvert --source scoop.mp4 --preset Preset1280x720 --output small.mp4 --replace >/dev/null 2>&1 || cp scoop.mp4 small.mp4
-          ls -l scoop.mp4 small.mp4
-          base64 -i small.mp4 | fold -w 50000 | sed 's/^/VID /'
       - name: 截圖
         run: |
           xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app

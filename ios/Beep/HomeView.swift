@@ -282,7 +282,7 @@ struct PilePanel: View {
         let first: Card? = home.cards.first
         var cat = first?.cat ?? ""
         if let id = first?.id, let mine = store.drafts[id]?.cat { cat = mine }
-        return Bee(mood: .beep, wear: Bee.of(cat)).frame(width: 62).opacity(store.flying ? 0 : 1).id(first?.id).spot(.perch, store).offset(x: -84, y: -33).allowsHitTesting(false)
+        return Bee(mood: .beep, wear: Bee.of(cat)).frame(width: 62).opacity(store.leaving ? 0 : 1).id(first?.id).spot(.perch, store).offset(x: -84, y: -33).allowsHitTesting(false)
     }
     private func saveKnown() { save(home.groups.filter { !$0.cat.isEmpty && $0.known }) }
     private func save(_ g: [Pile]) { 

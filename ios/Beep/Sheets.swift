@@ -49,7 +49,7 @@ struct AddSheet: View {
                 }
                 if !store.day.isEmpty, let h = store.home { Text("會記在 \(h.dayTitle)").font(.footnote.weight(.semibold)) }
             }
-            Bee(wear: Bee.of(cat)).frame(width: 74).spot(.sheet, store).opacity(store.flying ? 0 : 1)
+            Bee(wear: Bee.of(cat)).frame(width: 74).spot(.sheet, store)
         }
         .foregroundStyle(Color.onHoney).padding(.leading, 20).padding(.trailing, 14).padding(.vertical, 12)
         .background(Color.honey, in: .rect(cornerRadius: 24))
@@ -73,7 +73,7 @@ struct AddSheet: View {
         HStack(spacing: 10) { Image(systemName: icon).foregroundStyle(Color.mark).frame(width: 22); TextField(hint, text: text) }.modifier(Field())
     }
     @ViewBuilder private var paste: some View {
-        HStack(spacing: 14) { Bee(mood: .beep).frame(width: 62).spot(.sheet, store).opacity(store.flying ? 0 : 1); Text("把通知文字貼進來，好幾則一起貼也可以。") }
+        HStack(spacing: 14) { Bee(mood: .beep).frame(width: 62).spot(.sheet, store); Text("把通知文字貼進來，好幾則一起貼也可以。") }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.sky, in: .rect(cornerRadius: 20))
         TextEditor(text: $text).frame(minHeight: 160).padding(8).scrollContentBackground(.hidden).background(Color.box, in: .rect(cornerRadius: 14))
         PasteButton(payloadType: String.self) { t in text = t.joined(separator: "\n") }.tint(.mark)
