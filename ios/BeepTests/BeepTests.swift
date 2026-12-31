@@ -107,8 +107,15 @@ final class BeepTests: XCTestCase {
         Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
         let s = Store(); s.record(s.home!.cards[0]); try await Task.sleep(for: .seconds(0.3)); XCTAssertEqual(s.scoop.count, 1, "沒設預算也要有")
         s.act("add", ["amount": 50, "merchant": "全聯", "cat": "生活用品"], beep: true, quiet: true); try await Task.sleep(for: .seconds(1)); XCTAssertEqual(s.scoop.count, 2)
-        s.act("budgets", ["list": [["name": "餐飲", "value": 1000]] as [[String: Any]]]); s.act("add", ["amount": 500, "merchant": "阿義小館", "cat": "餐飲"], beep: true); try await Task.sleep(for: .seconds(0.3))
-        XCTAssertEqual(s.scoop.count, 3); XCTAssertEqual(s.scoop.to, s.home!.jar); XCTAssertGreaterThan(s.scoop.from, s.scoop.to)
+        s.act("budgets", ["list": [["name": "餐飲", "value": 1000]] as [[String: Any]]]); XCTAssertEqual(s.scoop.count, 2, "設預算不用舀")
+        try await Task.sleep(for: .seconds(2.2)); s.act("add", ["amount": 500, "merchant": "阿義小館", "cat": "餐飲"], beep: true); try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(s.scoop.count, 3); XCTAssertTrue(s.flying); XCTAssertEqual(s.honey, 1, accuracy: 0.01, "小嗶還沒到，蜂蜜先不要降")
+        try await Task.sleep(for: .seconds(2.2)); XCTAssertFalse(s.flying); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01)
+    }
+    func test記一筆就能分帳() throws {
+        let r = Core.shared.act("add", ["amount": 900, "merchant": "阿義小館", "cat": "餐飲", "split": ["people": [["name": "小美", "paid": false], ["name": "", "paid": false]]]])
+        XCTAssertNil(r?.error); XCTAssertEqual(home.spent, "300")
+        let l: Listing = try XCTUnwrap(Core.shared.screen("list")); XCTAssertEqual(l.people.count, 2)
     }
     func test小工具拿得到數字_換月會歸零() async throws {
         XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group), "App Group 沒有設好，小工具會讀不到")

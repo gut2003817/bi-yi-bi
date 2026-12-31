@@ -1563,7 +1563,7 @@ function openBook(text) {
       const name = (a.merchant || '').trim(), cat = a.cat || suggest(name, s.learned, s.rules).cat;
       if (!(a.amount > 0)) return { error: '先填金額' }; if (!cat) return { error: '選一個分類，下次去這家就會自己填' };
       const L = s.learned, r = run('add', { patch: { amount: a.amount, merchant: name, note: a.note || '', ...(a.day && a.day !== dayOf(now) ? { at: noon(a.day), noTime: true } : {}) } }, now); if (r.error) return r;
-      const was = row(r.id), h = habit(was, name, cat, L), x = run('confirm', { id: r.id, patch: { cat } }, now); if (x.error) return x;
+      const was = row(r.id), h = habit(was, name, cat, L), x = run('confirm', { id: r.id, patch: { cat, ...(a.split ? { split: a.split } : {}) } }, now); if (x.error) return x;
       return { say: `嗶！${name || '這筆'} $${n0(a.amount)}，${cat}`, undo: [{ op: 'drop', a: { id: r.id } }, back(was, h)] };
     },
     group(a, now) {

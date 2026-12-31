@@ -50,9 +50,9 @@ jobs:
         run: |
           xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
           xcrun simctl launch "$SIM" com.gut2003817.beep -sample -scoop >/dev/null
-          sleep 12
+          sleep 9
           xcrun simctl io "$SIM" recordVideo --codec h264 --force scoop.mp4 & rec=$!
-          sleep 14; kill -INT $rec; wait $rec || true
+          sleep 20; kill -INT $rec; wait $rec || true
           avconvert --source scoop.mp4 --preset PresetMediumQuality --output small.mp4 --replace >/dev/null 2>&1 || cp scoop.mp4 small.mp4
           ls -l scoop.mp4 small.mp4
           base64 -i small.mp4 | fold -w 50000 | sed 's/^/VID /'
@@ -67,6 +67,6 @@ jobs:
             sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
             echo "SHOT-$1 $(base64 -i shot.jpg | tr -d '\n')"
           }
-          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot widgets -widgets; shot data -data; shot backup -backup; shot add -add; shot edit -edit
+          shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot widgets -widgets; shot data -data; shot backup -backup; shot add "-add -filled"; shot edit -edit
           xcrun simctl ui "$SIM" appearance dark
-          shot darkhome ""; shot darkwidgets -widgets
+          shot darkhome ""; shot darkadd "-add -filled"; shot darkwidgets -widgets

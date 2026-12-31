@@ -28,7 +28,7 @@ struct RootView: View {
         .background(Color.paper.ignoresSafeArea())
         .background(GeometryReader { g in Color.clear.onAppear { tall = g.size.height }.onChange(of: g.size.height) { _, h in if !store.typing { tall = h } } })
         .animation(.snappy, value: store.home?.waiting)
-        .overlay { ScoopScene(scoop: store.scoop).offset(y: -110) }
+        .overlay { ScoopFlight() }
         .overlay(alignment: .top) { if let t = store.toast { ToastView(toast: t).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)) } }
     }
     private var stack: some View {
@@ -61,7 +61,7 @@ struct RootView: View {
         if a.contains("-spend") { store.tab = .spend }; if a.contains("-fixed") { store.tab = .fixed }; if a.contains("-more") { store.tab = .more }
         if a.contains("-phone") { store.tab = .more; store.path = [.phone] }; if a.contains("-data") { store.tab = .more; store.path = [.data] }
         if a.contains("-backup") { store.tab = .more; store.path = [.data]; Task { _ = try? await Backup.shared.choose(.documentsDirectory); await Backup.shared.run(.now) } }
-        if a.contains("-scoop") { Task { for i in 0..<12 { try? await Task.sleep(for: .seconds(3)); if i == 0, let c = store.home?.cards.first { store.record(c) } else { store.act("add", ["amount": 180, "merchant": "阿義小館", "cat": "餐飲"], beep: true) } } } }
+        if a.contains("-scoop") { Task { for i in 0..<4 { try? await Task.sleep(for: .seconds(4)); if i % 2 == 0, let c = store.home?.cards.first { store.record(c) } else { store.adding = true } } } }
         if a.contains("-add") { store.adding = true }; if a.contains("-month") { store.monthly = true; store.reload() }; if a.contains("-edit") { store.editing = store.home?.cards.last?.id }
         #endif
     }

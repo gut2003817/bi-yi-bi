@@ -55,7 +55,7 @@ private struct Cards: View {
             Spacer(minLength: 0)
         }
         .modifier(Box())
-        .overlay(alignment: .bottomTrailing) { HoneyJar(left: home.jar).padding(12) }
+        .overlay(alignment: .bottomTrailing) { HoneyJar(left: store.honey).spot(.jar, store).padding(12) }
     }
     private func small(_ t: String) -> some View { Text(t).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
     private func big(_ t: String, _ c: Color) -> some View { Text(t).font(.title.weight(.heavy)).foregroundStyle(c).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6) }
@@ -282,7 +282,7 @@ struct PilePanel: View {
         let first: Card? = home.cards.first
         var cat = first?.cat ?? ""
         if let id = first?.id, let mine = store.drafts[id]?.cat { cat = mine }
-        return Bee(mood: .beep, wear: Bee.of(cat)).frame(width: 62).id(first?.id).offset(x: -84, y: -33).allowsHitTesting(false)
+        return Bee(mood: .beep, wear: Bee.of(cat)).frame(width: 62).opacity(store.flying ? 0 : 1).id(first?.id).spot(.perch, store).offset(x: -84, y: -33).allowsHitTesting(false)
     }
     private func saveKnown() { save(home.groups.filter { !$0.cat.isEmpty && $0.known }) }
     private func save(_ g: [Pile]) { 

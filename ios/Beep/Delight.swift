@@ -87,43 +87,90 @@ struct HoneyJar: View {
     var left: Double
     @State private var slosh = Slosh()
     var body: some View {
-        Jar(left: left, angle: slosh.angle).animation(.smooth(duration: 0.9).delay(ScoopScene.dip), value: left)
-            .onAppear { slosh.start() }.onDisappear { slosh.stop() }
+        Jar(left: left, angle: slosh.angle).onAppear { slosh.start() }.onDisappear { slosh.stop() }
     }
 }
 
-/// 每記好一筆，畫面中間就跳出蜂蜜罐，小嗶飛來舀走一口。
-/// 不管有沒有設預算、首頁捲到哪裡、從哪裡記的，都看得到；不擋手指，1.9 秒後自己收掉
-struct ScoopScene: View {
+/// 小嗶會從哪裡出發、飛去哪裡。畫面排好後把位置記下來
+enum Spot { case jar, perch, sheet }
+extension View {
+    func spot(_ s: Spot, _ store: Store) -> some View { background(Finder(spot: s, store: store)) }
+}
+private struct Finder: View {
+    var spot: Spot
+    var store: Store
+    @State private var mine = CGRect.zero
+    var body: some View {
+        GeometryReader { g in
+            Color.clear
+                .onAppear { mark(g.frame(in: .global)) }
+                .onChange(of: g.frame(in: .global)) { _, f in mark(f) }
+                // 換畫面時新的可能先出現，只收掉自己留的
+                .onDisappear { if store.spots[spot] == mine { store.spots[spot] = nil } }
+        }
+    }
+    private func mark(_ f: CGRect) { mine = f; store.spots[spot] = f }
+}
+
+/// 每記好一筆，上面那隻小嗶就飛去預算罐舀一口。
+/// 罐子捲到外面或被蓋住時，畫面上方會先跳出一個罐子，所以不管從哪裡記都看得到
+struct Scoop: Equatable {
+    var count = 0
+    var start = CGRect.zero
+    /// 舀完飛回原位，不然就往左上飛走
+    var returns = false
+    var floating = false
+}
+struct ScoopFlight: View {
     /// 低頭舀的那一刻，聲音的「滴」和蜂蜜下降都對準這裡
     static let dip = 0.62
-    var scoop: Scoop
+    static let length = 1.7
+    @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private struct Act { var x = 104.0, y = 96.0, tilt = 0.0, pop = 0.6, show = 0.0, level = 0.0 }
+    private struct Act { var go = 0.0, dive = 0.0, leave = 0.0, tilt = 0.0, show = 0.0, pop = 0.0 }
 
     var body: some View {
-        if !still {
-            Color.clear.frame(width: 172, height: 188)
-                .keyframeAnimator(initialValue: Act(), trigger: scoop.count) { _, a in stage(a) } keyframes: { _ in
-                    KeyframeTrack(\.x) { MoveKeyframe(104); LinearKeyframe(104, duration: 0.1); CubicKeyframe(4, duration: 0.42); CubicKeyframe(2, duration: 0.5); CubicKeyframe(-190, duration: 0.6) }
-                    KeyframeTrack(\.y) { MoveKeyframe(96); LinearKeyframe(96, duration: 0.1); CubicKeyframe(-34, duration: 0.42); CubicKeyframe(-12, duration: 0.18); CubicKeyframe(-38, duration: 0.32); CubicKeyframe(-150, duration: 0.6) }
-                    KeyframeTrack(\.tilt) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.1); CubicKeyframe(-10, duration: 0.42); CubicKeyframe(24, duration: 0.18); CubicKeyframe(0, duration: 0.32); CubicKeyframe(-16, duration: 0.6) }
-                    KeyframeTrack(\.pop) { MoveKeyframe(0.6); SpringKeyframe(1, duration: 0.3, spring: .bouncy); LinearKeyframe(1, duration: 1.35); CubicKeyframe(0.8, duration: 0.25) }
-                    KeyframeTrack(\.show) { MoveKeyframe(0); LinearKeyframe(1, duration: 0.12); LinearKeyframe(1, duration: 1.53); LinearKeyframe(0, duration: 0.25) }
-                    KeyframeTrack(\.level) { MoveKeyframe(0); LinearKeyframe(0, duration: Self.dip); CubicKeyframe(1, duration: 0.5) }
+        GeometryReader { g in
+            if !still {
+                Color.clear.keyframeAnimator(initialValue: Act(), trigger: store.scoop.count) { _, a in stage(a, g) } keyframes: { _ in
+                    KeyframeTrack(\.go) { MoveKeyframe(0); CubicKeyframe(1, duration: 0.5) }
+                    KeyframeTrack(\.dive) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.5); CubicKeyframe(1, duration: 0.18); CubicKeyframe(1, duration: 0.12); CubicKeyframe(0, duration: 0.25) }
+                    KeyframeTrack(\.leave) { MoveKeyframe(0); LinearKeyframe(0, duration: 1.05); CubicKeyframe(1, duration: 0.6) }
+                    KeyframeTrack(\.tilt) { MoveKeyframe(0); CubicKeyframe(-12, duration: 0.3); CubicKeyframe(0, duration: 0.2); CubicKeyframe(24, duration: 0.18); CubicKeyframe(20, duration: 0.12); CubicKeyframe(0, duration: 0.25); CubicKeyframe(-10, duration: 0.3); CubicKeyframe(0, duration: 0.3) }
+                    KeyframeTrack(\.show) { MoveKeyframe(1); LinearKeyframe(1, duration: 1.4); LinearKeyframe(0, duration: 0.25) }
+                    KeyframeTrack(\.pop) { MoveKeyframe(0); SpringKeyframe(1, duration: 0.3, spring: .bouncy); LinearKeyframe(1, duration: 1.1); CubicKeyframe(0, duration: 0.25) }
                 }
-                .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
-    private func stage(_ a: Act) -> some View {
-        let left = scoop.from + (scoop.to - scoop.from) * a.level
+    private func mix(_ a: CGFloat, _ b: CGFloat, _ t: Double) -> CGFloat { a + (b - a) * t }
+
+    private func stage(_ a: Act, _ g: GeometryProxy) -> some View {
+        let s = store.scoop, o = g.frame(in: .global).origin
+        let jar: CGRect = s.floating ? CGRect(x: g.size.width / 2 - 33, y: 150, width: 66, height: 82) : (store.spots[.jar] ?? .zero).offsetBy(dx: -o.x, dy: -o.y)
+        let start = CGPoint(x: s.start.midX - o.x, y: s.start.midY - o.y)
+        let over = CGPoint(x: jar.midX, y: jar.minY - 18)
+        let perch = store.spots[.perch].map { CGPoint(x: $0.midX - o.x, y: $0.midY - o.y) } ?? start
+        let end = s.returns ? perch : CGPoint(x: -50, y: 40)
+        // 去的時候往上拱一點，才像用飛的
+        let hump = CGFloat(sin(a.go * .pi)) * 34
+        let x = mix(mix(start.x, over.x, a.go), end.x, a.leave)
+        let y = mix(mix(start.y, over.y, a.go), end.y, a.leave) - hump + CGFloat(a.dive) * 22
+        let near = CGFloat(a.go * (1 - a.leave))
+        let size: CGFloat = 1 - near * (s.floating ? 0.1 : 0.32)
         return ZStack {
-            RoundedRectangle(cornerRadius: 34).fill(Color.box).shadow(color: .black.opacity(0.16), radius: 18, y: 6)
-            Jar(left: left, width: 78).offset(y: 34)
-            Bee(mood: .beep).frame(width: 64).rotationEffect(.degrees(a.tilt)).offset(x: a.x, y: a.y)
+            if s.floating {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 32).fill(Color.box).shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                    Jar(left: store.honey, width: 66).offset(y: 20)
+                }
+                .frame(width: 150, height: 150).scaleEffect(0.6 + 0.4 * a.pop).opacity(a.pop).position(x: jar.midX, y: jar.midY - 20)
+            }
+            Bee(mood: .beep).frame(width: 62).rotationEffect(.degrees(a.tilt)).scaleEffect(size)
+                .opacity(s.returns && a.leave >= 1 ? 0 : (s.returns ? (a.go > 0 ? 1 : 0) : (a.go > 0 ? a.show : 0)))
+                .position(x: x, y: y)
         }
-        .frame(width: 172, height: 188).scaleEffect(a.pop).opacity(a.show)
     }
 }
-struct Scoop: Equatable { var count = 0, from = 0.7, to = 0.58 }

@@ -23,6 +23,7 @@ extension Color {
     static var soft: Color { Tint.pick((0x66727c, 0xa3b0ba), (0x66736b, 0xa4b7ac)) }
     static var rule: Color { Tint.pick((0xebe7da, 0x2b363f), (0xebe7d8, 0x2a3d34)) }
     static var box: Color { Tint.pick((0xfff6d9, 0x1b242b), (0xfff6d9, 0x1a2a23)) }
+    static var sky: Color { Tint.pick((0xe2ecf3, 0x1e2c37), (0xe0efe6, 0x1b3027)) }
     static var bad: Color { Tint.pick((0xb5341c, 0xff9d85), (0xb5341c, 0xff9d85)) }
     static var mark: Color { Tint.pick((0x4d6a80, 0xa9c3d5), (0x227353, 0x86d3ab)) }
     static var onMark: Color { Tint.pick((0xffffff, 0x12181d), (0xffffff, 0x111d18)) }
@@ -58,11 +59,11 @@ struct PlainBox: ButtonStyle {
     }
 }
 struct Chip: View {
-    var text: String; var on: Bool; var act: () -> Void
+    var text: String; var on: Bool; var rest: Color = .clear; var act: () -> Void
     var body: some View {
         Button(action: act) {
             Text(text).font(.subheadline.weight(on ? .bold : .regular)).foregroundStyle(on ? Color.onMark : .ink).padding(.horizontal, 14).frame(minHeight: 40)
-                .background(on ? Color.mark : .clear, in: .capsule).overlay(Capsule().strokeBorder(on ? .clear : Color.rule, lineWidth: 1.5)).contentShape(.capsule)
+                .background(on ? Color.mark : rest, in: .capsule).overlay(Capsule().strokeBorder(on ? .clear : Color.rule, lineWidth: 1.5)).contentShape(.capsule)
         }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

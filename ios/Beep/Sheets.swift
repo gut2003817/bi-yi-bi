@@ -17,36 +17,81 @@ struct AddSheet: View {
     @State private var pasting = false
     @State private var text = ""
     @State private var wrong = ""
+    @State private var people: [Person] = []
+    @State private var share = ""
     @State private var hint = Hint(cat: "", why: "", usual: [])
     @FocusState private var on: Bool
 
     var body: some View {
         NavigationStack {
-            Page {
-                if pasting {
-                    Note(text: "把通知文字貼進來，好幾則一起貼也可以。")
-                    TextEditor(text: $text).frame(minHeight: 160).padding(8).scrollContentBackground(.hidden).background(Color.box, in: .rect(cornerRadius: 14))
-                    PasteButton(payloadType: String.self) { t in text = t.joined(separator: "\n") }.tint(.mark)
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("$").font(.title.weight(.heavy)).foregroundStyle(Color.soft)
-                        TextField("0", text: $amount).keyboardType(.decimalPad).font(.system(size: 46, weight: .heavy)).monospacedDigit().focused($on).accessibilityLabel("金額")
-                    }
-                    if !store.day.isEmpty, let h = store.home { Note(text: "會記在 \(h.dayTitle)") }
-                    TextField("在哪裡花的", text: $shop).modifier(Field())
-                    if !hint.usual.isEmpty, shop.isEmpty { Flow { ForEach(hint.usual, id: \.self) { x in Chip(text: x, on: false) { shop = x } } } }
-                    CatChips(cat: Binding(get: { picked.isEmpty ? hint.cat : picked }, set: { picked = $0 }))
-                    if !hint.why.isEmpty || !picked.isEmpty { Note(text: picked.isEmpty ? hint.why : "你選的") }
-                    TextField("備註，可以不填", text: $note).modifier(Field())
+            Page { if pasting { paste } else { hero; form } }
+                .safeAreaInset(edge: .bottom) { bottom }
+                .navigationTitle("記一筆").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) { Button(pasting ? "改用打字" : "貼上通知") { pasting.toggle(); wrong = "" } }
                 }
-                if !wrong.isEmpty { Text(wrong).font(.subheadline.weight(.medium)).foregroundStyle(Color.bad) }
-                Button(pasting ? "嗶，讀進來" : "嗶，記下來", action: save).buttonStyle(MainButton(wide: true))
-                Button(pasting ? "改用打字" : "改用貼上通知") { pasting.toggle(); wrong = "" }.frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .navigationTitle("記一筆").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
         .presentationDetents([.large]).presentationBackground(Color.paper)
-        .onAppear { look(); on = true }.onChange(of: shop) { _, _ in look() }
+        .onAppear { look(); on = true; demo() }.onChange(of: shop) { _, _ in look() }
+        .onChange(of: people.count) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
+    }
+    private var cat: String { picked.isEmpty ? hint.cat : picked }
+
+    /// 上面這隻小嗶，記好後會飛去預算罐
+    private var hero: some View {
+        HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("$").font(.title.weight(.heavy)).opacity(0.6)
+                    TextField("0", text: $amount, prompt: Text("0").foregroundStyle(Color.onHoney.opacity(0.35)))
+                        .keyboardType(.decimalPad).font(.system(size: 46, weight: .heavy)).monospacedDigit().minimumScaleFactor(0.5).focused($on).tint(Color.onHoney).accessibilityLabel("金額")
+                }
+                if !store.day.isEmpty, let h = store.home { Text("會記在 \(h.dayTitle)").font(.footnote.weight(.semibold)) }
+            }
+            Bee(wear: Bee.of(cat)).frame(width: 74).spot(.sheet, store).opacity(store.flying ? 0 : 1)
+        }
+        .foregroundStyle(Color.onHoney).padding(.leading, 20).padding(.trailing, 14).padding(.vertical, 12)
+        .background(Color.honey, in: .rect(cornerRadius: 24))
+    }
+    @ViewBuilder private var form: some View {
+        line("storefront", "在哪裡花的", $shop)
+        if !hint.usual.isEmpty, shop.isEmpty { Flow { ForEach(hint.usual, id: \.self) { x in Chip(text: x, on: false, rest: .sky) { shop = x } } } }
+        VStack(alignment: .leading, spacing: 10) {
+            CatChips(cat: Binding(get: { cat }, set: { picked = $0 }))
+            if !hint.why.isEmpty || !picked.isEmpty { Note(text: picked.isEmpty ? hint.why : "你選的") }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.box, in: .rect(cornerRadius: 20))
+        VStack(alignment: .leading, spacing: 10) {
+            SplitRows(people: $people)
+            if !share.isEmpty { Text(share).font(.subheadline.weight(.semibold)).foregroundStyle(Color.mark) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11).background(Color.sky, in: .rect(cornerRadius: 20))
+        line("pencil", "備註，可以不填", $note)
+    }
+    private func line(_ icon: String, _ hint: String, _ text: Binding<String>) -> some View {
+        HStack(spacing: 10) { Image(systemName: icon).foregroundStyle(Color.mark).frame(width: 22); TextField(hint, text: text) }.modifier(Field())
+    }
+    @ViewBuilder private var paste: some View {
+        HStack(spacing: 14) { Bee(mood: .beep).frame(width: 62).spot(.sheet, store).opacity(store.flying ? 0 : 1); Text("把通知文字貼進來，好幾則一起貼也可以。") }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.sky, in: .rect(cornerRadius: 20))
+        TextEditor(text: $text).frame(minHeight: 160).padding(8).scrollContentBackground(.hidden).background(Color.box, in: .rect(cornerRadius: 14))
+        PasteButton(payloadType: String.self) { t in text = t.joined(separator: "\n") }.tint(.mark)
+    }
+    /// 固定在鍵盤上面，不用捲也按得到
+    private var bottom: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !wrong.isEmpty { Text(wrong).font(.subheadline.weight(.medium)).foregroundStyle(Color.bad) }
+            Button(pasting ? "嗶，讀進來" : "嗶，記下來", action: save).buttonStyle(MainButton(wide: true))
+        }.padding(.horizontal, 16).padding(.vertical, 10).background(Color.paper)
+    }
+    private func split() { if let w: Words = Core.shared.screen("share", ["amount": number(amount) ?? 0, "people": people.count, "cur": "TWD"]) { share = w.text } }
+    private func demo() {
+        #if DEBUG
+        let a = ProcessInfo.processInfo.arguments; guard a.contains("-filled") || a.contains("-scoop") else { return }
+        amount = "520"; shop = "阿義小館"; people = [Person(name: "小美", paid: false), Person(name: "", paid: false)]
+        if a.contains("-scoop") { Task { try? await Task.sleep(for: .seconds(1.5)); save() } }
+        #endif
     }
     private func look() { if let h: Hint = Core.shared.screen("add", ["name": shop]) { hint = h } }
     private func save() {
@@ -56,9 +101,24 @@ struct AddSheet: View {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { wrong = "先把通知文字貼進來"; return }
             r = store.act("bring", ["text": text], beep: true, quiet: true)
         } else {
-            r = store.act("add", ["amount": number(amount) ?? 0, "merchant": shop, "cat": picked, "note": note, "day": store.day], beep: true, quiet: true)
+            var a: [String: Any] = ["amount": number(amount) ?? 0, "merchant": shop, "cat": picked, "note": note, "day": store.day]
+            if !people.isEmpty { a["split"] = ["people": people.map { ["name": $0.name, "paid": $0.paid] as [String: Any] }] as [String: Any] }
+            r = store.act("add", a, beep: true, quiet: true)
         }
         if let e = r.error { wrong = e } else { store.tab = .book; dismiss() }
+    }
+}
+/// 幾個人分。「記一筆」和「修改這一筆」共用
+struct SplitRows: View {
+    @Binding var people: [Person]
+    private var head: Binding<Int> {
+        Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person(name: "", paid: false)) } else if !people.isEmpty { people.removeLast() } })
+    }
+    private func name(_ i: Int) -> Binding<String> { Binding(get: { i < people.count ? people[i].name : "" }, set: { if i < people.count { people[i].name = String($0.prefix(12)) } }) }
+    private func paid(_ i: Int) -> Binding<Bool> { Binding(get: { i < people.count && people[i].paid }, set: { if i < people.count { people[i].paid = $0 } }) }
+    var body: some View {
+        Stepper(value: head, in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
+        ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: name(i)); Toggle("還了", isOn: paid(i)).fixedSize() } }
     }
 }
 struct Field: ViewModifier {
@@ -111,15 +171,9 @@ struct EditSheet: View {
             TextField("備註，可以不填", text: $note)
         }
     }
-    private var head: Binding<Int> {
-        Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person(name: "", paid: false)) } else if !people.isEmpty { people.removeLast() } })
-    }
-    private func name(_ i: Int) -> Binding<String> { Binding(get: { i < people.count ? people[i].name : "" }, set: { if i < people.count { people[i].name = String($0.prefix(12)) } }) }
-    private func paid(_ i: Int) -> Binding<Bool> { Binding(get: { i < people.count && people[i].paid }, set: { if i < people.count { people[i].paid = $0 } }) }
     private var splitting: some View {
         Section {
-            Stepper(value: head, in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
-            ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: name(i)); Toggle("還了", isOn: paid(i)).fixedSize() } }
+            SplitRows(people: $people)
             Toggle("之後要報帳，先不算我的花費", isOn: $claim).toggleStyle(BeeToggle())
         } footer: { Text(share) }
     }
@@ -178,5 +232,5 @@ struct BudgetSheet: View {
 
 struct CatChips: View {
     @Binding var cat: String
-    var body: some View { Flow { ForEach(CATS, id: \.self) { c in Chip(text: c, on: c == cat) { cat = c } } } }
+    var body: some View { Flow { ForEach(CATS, id: \.self) { c in Chip(text: c, on: c == cat, rest: .paper) { cat = c } } } }
 }
