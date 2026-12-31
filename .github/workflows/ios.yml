@@ -43,9 +43,10 @@ jobs:
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: 編譯給模擬器
-        run: xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|BUILD"
+        run: xcodebuild build -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -configuration Debug -derivedDataPath build CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|BUILD"
       - name: 錄下舀蜂蜜的動畫
         run: |
+          find build/Build/Products -maxdepth 2 -name "*.app"
           xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/Beep.app
           xcrun simctl launch "$SIM" com.gut2003817.beep -sample >/dev/null
           sleep 20
