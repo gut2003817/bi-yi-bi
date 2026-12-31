@@ -48,6 +48,11 @@ test('整批記錄可以一次復原', () => {
   const b = load(); for (const [i, n] of [85, 90, 120].entries()) b.act('ingest', pay(n, '路易莎咖啡', now - (i + 1) * 5 * 36e5));
   const g = b.see('home').groups; A.equal(g[0].ids.length, 3); const before = b.book().learned, r = b.act('group', { list: g }); A.equal(r.say, '3 筆記好了'); b.act('undo', { list: r.undo }); A.equal(b.see('home').waiting, 3); A.deepEqual(b.book().learned, before);
 });
+test('刪掉花費會把蜂蜜放回去，復原會再舀走，略過待記錄不會', () => {
+  const b = load(), r = b.act('add', { amount: 180, merchant: '路易莎咖啡', cat: '咖啡飲料' }), id = b.see('home').lines[0].id;
+  const d = b.act('drop', { id }); A.equal(d.honey, 1); A.equal(b.act('undo', { list: d.undo }).honey, -1); A.equal(b.act('undo', { list: r.undo }).honey, 1);
+  b.act('ingest', pay(85, '全聯')); const x = b.act('drop', { id: b.see('home').cards[0].id }); A.equal(x.say, '略過了'); A.equal(x.honey, 0); A.equal(b.act('undo', { list: x.undo }).honey, 0);
+});
 test('記一筆時就分帳：只算我那份，也查得到誰還沒還', () => {
   const b = load(), r = b.act('add', { amount: 900, merchant: '阿義小館', cat: '餐飲', split: { people: [{ name: '小美', paid: false }, { name: '', paid: false }] } });
   A.equal(r.error, undefined); A.equal(b.see('home').spent, '300'); A.equal(b.see('list').people.length, 2);

@@ -102,7 +102,20 @@ final class BeepTests: XCTestCase {
         let ok = await b.run(.now); XCTAssertFalse(ok); XCTAssertEqual(Backup.plan?.failed, true)
         await b.stop()
     }
-    func test記帳的聲音播得出來() throws { let p = try AVAudioPlayer(data: Chirp.wav); XCTAssertEqual(p.duration, 0.62, accuracy: 0.02) }
+    func test記帳的聲音播得出來() throws { XCTAssertEqual(try AVAudioPlayer(data: Chirp.scoop.wav).duration, 0.62, accuracy: 0.02); XCTAssertEqual(try AVAudioPlayer(data: Chirp.pour.wav).duration, 0.95, accuracy: 0.02) }
+    @MainActor func test刪掉紀錄會把蜂蜜放回去() async throws {
+        let s = Store(); s.act("budgets", ["list": [["name": "咖啡飲料", "value": 900]] as [[String: Any]]])
+        s.act("add", ["amount": 450, "merchant": "路易莎咖啡", "cat": "咖啡飲料"]); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01); XCTAssertEqual(s.scoop.count, 0)
+        let id = try XCTUnwrap(s.home?.lines.first?.id)
+        s.skip(id); try await Task.sleep(for: .seconds(0.3))
+        XCTAssertEqual(s.scoop.count, 1); XCTAssertTrue(s.scoop.pour); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01, "還沒倒進去，先不要變多")
+        try await Task.sleep(for: .seconds(2.2)); XCTAssertFalse(s.flying); XCTAssertEqual(s.honey, 1, accuracy: 0.01)
+        s.undo(try XCTUnwrap(s.toast?.undo)); try await Task.sleep(for: .seconds(2.5))
+        XCTAssertEqual(s.scoop.count, 2); XCTAssertFalse(s.scoop.pour); XCTAssertEqual(s.honey, 0.5, accuracy: 0.01)
+        // 略過待記錄沒有動到花費，不用飛
+        Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
+        s.reload(); s.skip(try XCTUnwrap(s.home?.cards.first?.id)); try await Task.sleep(for: .seconds(0.3)); XCTAssertEqual(s.scoop.count, 2)
+    }
     @MainActor func test每種記法都會舀蜂蜜() async throws {
         Core.shared.act("ingest", Notice(app: "示範銀行", title: "消費通知", body: "消費新臺幣85元，商店:路易莎咖啡", at: Date.now.timeIntervalSince1970 * 1000).dict)
         let s = Store(); s.record(s.home!.cards[0]); try await Task.sleep(for: .seconds(0.3)); XCTAssertEqual(s.scoop.count, 1, "沒設預算也要有")

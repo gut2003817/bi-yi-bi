@@ -120,15 +120,19 @@ struct Scoop: Equatable {
     /// 舀完飛回原位，不然就往左上飛走
     var returns = false
     var floating = false
+    /// 刪掉紀錄：帶著蜂蜜飛回來，倒回罐子
+    var pour = false
 }
 struct ScoopFlight: View {
     /// 低頭舀的那一刻，聲音的「滴」和蜂蜜下降都對準這裡
     static let dip = 0.62
     static let length = 1.7
+    /// 倒回去時，蜂蜜掉進罐子的那一刻
+    static let land = 0.82
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
 
-    struct Act: Sendable { var go = 0.0, dive = 0.0, leave = 0.0, tilt = 0.0, show = 0.0, pop = 0.0 }
+    struct Act: Sendable { var go = 0.0, dive = 0.0, leave = 0.0, tilt = 0.0, show = 0.0, pop = 0.0, fall = 0.0 }
 
     var body: some View {
         GeometryReader { g in
@@ -139,6 +143,7 @@ struct ScoopFlight: View {
                     KeyframeTrack(\.dive) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.5); CubicKeyframe(1, duration: 0.18); CubicKeyframe(1, duration: 0.12); CubicKeyframe(0, duration: 0.25) }
                     KeyframeTrack(\.leave) { MoveKeyframe(0); LinearKeyframe(0, duration: 1.05); CubicKeyframe(1, duration: 0.6) }
                     KeyframeTrack(\.tilt) { MoveKeyframe(0); CubicKeyframe(-12, duration: 0.3); CubicKeyframe(0, duration: 0.2); CubicKeyframe(24, duration: 0.18); CubicKeyframe(20, duration: 0.12); CubicKeyframe(0, duration: 0.25); CubicKeyframe(-10, duration: 0.3); CubicKeyframe(0, duration: 0.3) }
+                    KeyframeTrack(\.fall) { MoveKeyframe(0); LinearKeyframe(0, duration: 0.6); CubicKeyframe(1, duration: 0.22) }
                     KeyframeTrack(\.show) { MoveKeyframe(1); LinearKeyframe(1, duration: 1.4); LinearKeyframe(0, duration: 0.25) }
                     KeyframeTrack(\.pop) { MoveKeyframe(0); SpringKeyframe(1, duration: 0.3, spring: .bouncy); LinearKeyframe(1, duration: 1.1); CubicKeyframe(0, duration: 0.25) }
                 }
@@ -157,13 +162,13 @@ private struct FlightStage: View {
         let s = store.scoop
         let jar: CGRect = s.floating ? CGRect(x: area.width / 2 - 33, y: 150, width: 66, height: 82) : (store.spots[.jar] ?? .zero).offsetBy(dx: -o.x, dy: -o.y)
         let start = CGPoint(x: s.start.midX - o.x, y: s.start.midY - o.y)
-        let over = CGPoint(x: jar.midX, y: jar.minY - 18)
+        let over = s.pour ? CGPoint(x: jar.midX - 12, y: jar.minY - 30) : CGPoint(x: jar.midX, y: jar.minY - 18)
         let perch = store.spots[.perch].map { CGPoint(x: $0.midX - o.x, y: $0.midY - o.y) } ?? start
         let end = s.returns ? perch : CGPoint(x: -50, y: 40)
         // 去的時候往上拱一點，才像用飛的
         let hump = CGFloat(sin(a.go * .pi)) * 34
         let x = mix(mix(start.x, over.x, a.go), end.x, a.leave)
-        let y = mix(mix(start.y, over.y, a.go), end.y, a.leave) - hump + CGFloat(a.dive) * 22
+        let y = mix(mix(start.y, over.y, a.go), end.y, a.leave) - hump + CGFloat(a.dive) * (s.pour ? 4 : 22)
         let near = CGFloat(a.go * (1 - a.leave))
         let size: CGFloat = 1 - near * (s.floating ? 0.1 : 0.32)
         return ZStack {
@@ -174,9 +179,24 @@ private struct FlightStage: View {
                 }
                 .frame(width: 150, height: 150).scaleEffect(0.6 + 0.4 * a.pop).opacity(a.pop).position(x: jar.midX, y: jar.midY - 20)
             }
+            if s.pour, a.go > 0, a.fall < 1 { drop(from: CGPoint(x: x + 17 * size, y: y + 26 * size), to: CGPoint(x: jar.midX, y: jar.midY)) }
             Bee(mood: .beep).frame(width: 62).rotationEffect(.degrees(a.tilt)).scaleEffect(size)
                 .opacity(s.returns && a.leave >= 1 ? 0 : (s.returns ? (a.go > 0 ? 1 : 0) : (a.go > 0 ? a.show : 0)))
                 .position(x: x, y: y)
         }
+    }
+    /// 小嗶抱著的那滴蜂蜜。fall 到 1 就進罐子了
+    private func drop(from: CGPoint, to: CGPoint) -> some View {
+        Honey().fill(Color.honey).overlay { Honey().stroke(Color.line, lineWidth: 2.4) }
+            .frame(width: 19, height: 25).scaleEffect(1 - 0.35 * a.fall).opacity(min(1, (1 - a.fall) * 5))
+            .position(x: mix(from.x, to.x, a.fall), y: mix(from.y, to.y, a.fall))
+    }
+}
+private struct Honey: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.addCurve(to: CGPoint(x: r.midX, y: r.maxY), control1: CGPoint(x: r.maxX * 1.05, y: r.midY), control2: CGPoint(x: r.maxX * 1.05, y: r.maxY))
+        p.addCurve(to: CGPoint(x: r.midX, y: r.minY), control1: CGPoint(x: -r.maxX * 0.05, y: r.maxY), control2: CGPoint(x: -r.maxX * 0.05, y: r.midY))
+        p.closeSubpath(); return p
     }
 }

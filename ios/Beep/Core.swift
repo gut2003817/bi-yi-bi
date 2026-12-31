@@ -12,6 +12,8 @@ final class Core: @unchecked Sendable {
         var ask: Bool?
         var offer: [String]?
         var waiting: Int?
+        /// 1 是把蜂蜜放回去，-1 是舀走
+        var honey: Int?
     }
     struct Verdict: Codable { var ok: Bool; var why: String?; var amount: Double?; var merchant: String? }
     struct File: Codable { var name, text: String }

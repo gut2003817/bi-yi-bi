@@ -170,6 +170,9 @@ export function openBook(text) {
   const row = (id) => s.rows.find((r) => r.id === id);
   const run = (op, a, now) => { const r = apply(s, op, a, now); if (!r.error) s = stamp(s, r.state, now); return r; };
   const back = (r, h) => ({ op: 'undo', a: h ? { row: r, habit: h } : { row: r } });
+  // 記好的花費變少就是把蜂蜜放回去（1），變多就是舀走（-1），沒變是 0
+  const kept = () => s.rows.filter((r) => r.status === 'done' && spendish(r)).length;
+  const honey = (was) => Math.sign(was - kept());
   const ACTS = {
     confirm(a, now) {
       const r = row(a.id); if (!r) return { error: '找不到這一筆，可能已經處理過了' };
@@ -180,7 +183,7 @@ export function openBook(text) {
       const x = run('confirm', { id: a.id, patch: p }, now); if (x.error) return x;
       return { say: r.status === 'pending' ? `記好了${spendish(row(a.id)) ? `，${p.cat}` : ''}` : '改好了', undo: [u] };
     },
-    drop(a, now) { const r = row(a.id); if (!r) return { error: '找不到這一筆' }; run('drop', a, now); return { say: r.status === 'pending' ? '略過了' : '刪掉了', undo: [back(r)] }; },
+    drop(a, now) { const r = row(a.id); if (!r) return { error: '找不到這一筆' }; const n = kept(); run('drop', a, now); return { say: r.status === 'pending' ? '略過了' : '刪掉了', honey: honey(n), undo: [back(r)] }; },
     add(a, now) {
       const name = (a.merchant || '').trim(), cat = a.cat || suggest(name, s.learned, s.rules).cat;
       if (!(a.amount > 0)) return { error: '先填金額' }; if (!cat) return { error: '選一個分類，下次去這家就會自己填' };
@@ -213,7 +216,7 @@ export function openBook(text) {
       s = merge(s, { ...inc, wiped: 0 }); return { say: `還原好了，多了 ${s.rows.length - n} 筆` };
     },
     wipe(a, now) { s = wipe(s, now); return { say: '都清掉了' }; },
-    undo(a, now) { for (const u of [...a.list].reverse()) { const r = run(u.op, u.a, now); if (r.error) return r; } return { say: '復原了' }; },
+    undo(a, now) { const n = kept(); for (const u of [...a.list].reverse()) { const r = run(u.op, u.a, now); if (r.error) return r; } return { say: '復原了', honey: honey(n) }; },
     skip(a, now) { s = stamp(s, { ...s, skipped: [{ at: a.at, app: a.app, why: a.why }, ...s.skipped].slice(0, 30) }, now); return {}; },
     // 通知進來。回傳夠寫一則「要記嗎」的通知
     ingest(a, now) {

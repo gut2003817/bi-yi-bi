@@ -54,14 +54,16 @@ final class Store {
         let r = Core.shared.act(name, a) ?? Core.Out(error: "帳本還打不開，解鎖手機後再試一次")
         if let e = r.error { if !quiet { say(e) }; UINotificationFeedbackGenerator().notificationOccurred(.warning); return r }
         let was = honey, sheet = spots[.sheet], start = sheet.map { CGRect(x: $0.midX - 80, y: UIScreen.main.bounds.maxY - 70, width: 60, height: 60) } ?? spots[.perch]
-        if beep { holding = true; leaving = !UIAccessibility.isReduceMotionEnabled }
+        // 1 是放回去，-1 是舀走
+        let way = beep ? -1 : r.honey ?? 0, slow = quiet || name == "bring" || name == "drop" || editing != nil
+        if way != 0 { holding = true; leaving = !UIAccessibility.isReduceMotionEnabled }
         reload()
         var ids: [String] = []
         if let id = a["id"] as? String { ids = [id] }
         for g in a["list"] as? [[String: Any]] ?? [] { ids += g["ids"] as? [String] ?? [] }
         Ask.clear(ids, left: r.waiting ?? 0)
         if !Core.shared.saved { say("手機空間不夠，剛剛的沒有存到") } else if let s = r.say { say(s, undo: r.undo) }
-        if beep { celebrate(start, from: was, wait: quiet || name == "bring" ? 0.35 : 0) } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        if way != 0 { celebrate(start, pour: way > 0, from: was, wait: slow ? 0.35 : 0) } else { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         return r
     }
     func say(_ text: String, undo: String? = nil) {
@@ -79,33 +81,46 @@ final class Store {
     }
     func skip(_ id: String) { if act("drop", ["id": id]).error == nil { drafts[id] = nil } }
 
-    /// 記好了：小嗶從 start 飛去舀一口蜂蜜，配上聲音。wait 是等「記一筆」那頁先收起來
-    private func celebrate(_ start: CGRect?, from: Double, wait: Double) {
+    /// 記好了：小嗶從 start 飛去舀一口蜂蜜。刪掉了：帶著蜂蜜飛回來倒回去。都配上聲音。wait 是等上面那頁先收起來
+    private func celebrate(_ start: CGRect?, pour: Bool, from: Double, wait: Double) {
         show?.cancel()
         show = Task {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             if Task.isCancelled { return }
-            let screen = UIScreen.main.bounds, capped = home?.capped == true, to = home?.jar ?? 0
-            let perch = spots[.perch], top = perch.map { $0.midY } ?? screen.maxY - 120
-            let seen = tab == .book && path.isEmpty && spots[.jar].map { $0.minY > 90 && $0.maxY < top } == true
-            let back = start != nil && perch != nil && tab == .book && (home?.waiting ?? 0) > 0
-            scoop = Scoop(count: scoop.count + 1, start: start.map { $0.midY > 70 && $0.midY < screen.maxY ? $0 : CGRect(x: screen.maxX - 110, y: 100, width: 60, height: 60) } ?? CGRect(x: screen.maxX, y: screen.midY, width: 60, height: 60), returns: back, floating: !seen)
-            flying = !UIAccessibility.isReduceMotionEnabled; hop += 1
-            UINotificationFeedbackGenerator().notificationOccurred(.success); Speaker.shared.play(after: ScoopFlight.dip - Chirp.drip)
-            // 沒設預算時罐子是空的，先裝一點示意，舀完再收掉
-            withAnimation(.smooth(duration: 0.3)) { honey = capped ? from : 0.6 }
-            let low = capped ? to : 0.48
-            guard await nap(ScoopFlight.dip) else { return }
-            withAnimation(.easeOut(duration: 0.22)) { honey = max(0, low - 0.1) }
+            scoop = plan(start, pour: pour); flying = !UIAccessibility.isReduceMotionEnabled; hop += 1
+            if !pour { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            Speaker.shared.play(pour ? .pour : .scoop, after: pour ? ScoopFlight.land - Chirp.pour.drip : ScoopFlight.dip - Chirp.scoop.drip)
+            // 沒設預算時罐子是空的，先裝一點示意，演完再收掉
+            let capped = home?.capped == true, full = capped ? from : (pour ? 0.48 : 0.6), end = capped ? home?.jar ?? 0 : (pour ? 0.6 : 0.48)
+            withAnimation(.smooth(duration: 0.3)) { honey = full }
+            let hit = pour ? ScoopFlight.land : ScoopFlight.dip
+            guard await nap(hit) else { return }
+            if pour { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+            withAnimation(.easeOut(duration: 0.22)) { honey = pour ? min(1, end + 0.08) : max(0, end - 0.1) }
             guard await nap(0.24) else { return }
-            withAnimation(.spring(duration: 0.6, bounce: 0.4)) { honey = low }
-            guard await nap(ScoopFlight.length - ScoopFlight.dip - 0.24) else { return }
+            withAnimation(.spring(duration: 0.6, bounce: 0.4)) { honey = end }
+            guard await nap(ScoopFlight.length - hit - 0.24) else { return }
             flying = false; leaving = false; holding = false
             withAnimation(.smooth(duration: 0.4)) { honey = home?.jar ?? 0 }
         }
     }
+    /// 從哪裡起飛、要不要飛回待記錄、看不看得到預算罐
+    private func plan(_ start: CGRect?, pour: Bool) -> Scoop {
+        let screen = UIScreen.main.bounds, perch = tab == .book && (home?.waiting ?? 0) > 0 ? spots[.perch] : nil
+        let top = perch.map { $0.midY } ?? screen.maxY - 120
+        let seen = tab == .book && path.isEmpty && spots[.jar].map { $0.minY > 90 && $0.maxY < top } == true
+        var s = Scoop(count: scoop.count + 1, floating: !seen, pour: pour)
+        if pour {
+            // 舀完往哪裡飛走，就從哪裡飛回來
+            s.start = perch ?? CGRect(x: -80, y: 70, width: 60, height: 60); s.returns = perch != nil
+        } else if let start {
+            s.start = start.midY > 70 && start.midY < screen.maxY ? start : CGRect(x: screen.maxX - 110, y: 100, width: 60, height: 60); s.returns = perch != nil
+        } else {
+            s.start = CGRect(x: screen.maxX, y: screen.midY, width: 60, height: 60)
+        }
+        return s
+    }
     private func nap(_ s: Double) async -> Bool { try? await Task.sleep(for: .seconds(s)); return !Task.isCancelled }
-    /// 靜音模式時不出聲
 
     // MARK: 測試捷徑
     enum Trial { case idle, back, wait, passed, denied, timeout }
