@@ -8,6 +8,9 @@ actor Backup {
     static let shared = Backup()
     static let changed = Notification.Name("beep.backup")
     static let keep = 14
+    /// 等 iCloud 可能會卡住，用自己的一條線，不要佔住其他背景工作
+    private let queue = DispatchSerialQueue(label: "beep.backup")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     struct Plan: Codable, Equatable {
         var mark: Data

@@ -42,9 +42,10 @@ jobs:
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: 編譯並在模擬器測試
+        timeout-minutes: 22
         run: |
           set -o pipefail
-          xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed" | grep -v "WebPage::\|ProcessAssertion"
+          xcodebuild test -project ios/Beep.xcodeproj -scheme Beep -destination "id=$SIM" -derivedDataPath build CODE_SIGN_IDENTITY=- -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 60 2>&1 | grep --line-buffered -E "error:|warning: .*Beep|Test Case|TEST|Executed|XCTAssert|failed|exceeded" | grep --line-buffered -v "WebPage::\|ProcessAssertion"
       - name: 真機版也編得過
         run: xcodebuild build -quiet -project ios/Beep.xcodeproj -scheme Beep -destination 'generic/platform=iOS' -derivedDataPath build2 CODE_SIGNING_ALLOWED=NO
       - name: 截圖
