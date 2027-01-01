@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 設好流程的捷徑分享連結，以 bundle ID 對應，因為捷徑認的是它。分享的那份只選 Beep，不要帶自己的銀行
-private let recipes: [String: String] = [:]
+private let recipes = ["com.gut2003817.beep.7R2DW4LMC7": "https://www.icloud.com/shortcuts/610a656ef72142f2a48782e6ac70867d"]
 /// 沒有對應的連結就是 nil，改帶手動步驟
 private func recipe(_ id: String) -> URL? { recipes[id].flatMap { URL(string: $0) } }
 
@@ -37,7 +37,7 @@ struct PhonePage: View {
     @State private var p: Phone?
     @State private var text = ""
     @State private var tried = ""
-    private var link: URL? { ProcessInfo.processInfo.arguments.contains("-resigned") ? nil : recipe(Bundle.main.bundleIdentifier ?? "") }
+    private var link: URL? { recipe(ProcessInfo.processInfo.arguments.contains("-altstore") ? "com.gut2003817.beep.7R2DW4LMC7" : Bundle.main.bundleIdentifier ?? "") }
     private var fine: Bool { store.trial == .passed || (store.trial == .idle && store.everPassed) }
     private var said: String {
         switch store.trial {
@@ -84,7 +84,7 @@ struct PhonePage: View {
     private var byHand: some View {
         box {
             Text("1　設定自動化").font(.headline)
-            Text("照下面設定一次就好。以前加過的自動化先刪掉。")
+            Text(fine ? "已經設定好了，不用再動。要重設時再照下面做。" : "照下面設定一次就好。以前加過、連到舊 App 的自動化先刪掉。")
             manual
             let b = Button("打開捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(URL(string: "shortcuts://")!) }
             if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
