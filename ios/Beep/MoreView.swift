@@ -35,6 +35,7 @@ struct PhonePage: View {
     @State private var p: Phone?
     @State private var text = ""
     @State private var tried = ""
+    private var resigned: Bool { Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil || ProcessInfo.processInfo.arguments.contains("-resigned") }
     private var fine: Bool { store.trial == .passed || (store.trial == .idle && store.everPassed) }
     private var said: String {
         switch store.trial {
@@ -47,24 +48,15 @@ struct PhonePage: View {
     }
     var body: some View {
         Page {
-            HStack(spacing: 14) { Bee(mood: fine ? .beep : store.trial == .timeout ? .sleep : .hi).frame(width: 78); VStack(alignment: .leading, spacing: 4) { Text(fine ? "通了，之後付款會自己記" : "讓小嗶自己記帳").font(.title3.weight(.heavy)); Note(text: fine ? "下次付款後，回來看看待記錄。" : "兩步就好，設定一次之後都不用管。") } }
-            box { Text("1　加入捷徑").font(.headline); Text("會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。")
-                let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(recipe) }
-                if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
-            }
+            HStack(spacing: 14) { Bee(mood: fine ? .beep : store.trial == .timeout ? .sleep : .hi).frame(width: 78); VStack(alignment: .leading, spacing: 4) { Text(fine ? "通了，之後付款會自己記" : "讓小嗶自己記帳").font(.title3.weight(.heavy)); Note(text: fine ? "下次付款後，回來看看待記錄。" : resigned ? "照下面做一次，之後都不用管。" : "兩步就好，設定一次之後都不用管。") } }
+            if resigned { byHand } else { oneTap }
             box(.sky) { Text("2　測試").font(.headline); Text("按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。")
                 let b = Button(store.trial == .wait ? "等待中" : fine ? "再測一次" : "測試一下") { store.test() }.disabled(store.trial == .wait)
                 if store.trial == .back { b.buttonStyle(MainButton()) } else { b.buttonStyle(PlainBox()) }
                 if !said.isEmpty { Text(said).font(.subheadline).foregroundStyle(store.trial == .denied || store.trial == .timeout ? Color.bad : .soft) }
             }
             box(.paper) { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
-            more("想自己設定，或要多加 App") {
-                Note(text: "需要 iOS 27。各版本的按鈕名稱可能略有差異。")
-                step(1, "點**自動化**，選**通知**。App 加入 **Beep**（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
-                step(2, "在最下面搜尋 **Beep**，選**收下付款通知**。")
-                step(3, "每一格都先放進**通知**（Notification），再點一下那顆藍色的字，選這格要的部分。「收下」後面選 **App**，「通知：」後面選**標題**（Title），最後一格選**內文**（Body）。")
-                step(4, "點自動化旁邊的箭頭，把**啟用**（Enabled）打開。")
-            }
+            if !resigned { more("想自己設定，或要多加 App") { manual } }
             more("測試通了，但付款沒有進來") {
                 step(1, "那家銀行的 App 要加進自動化。"); step(2, "App 如果用 Face ID 鎖住，通知不會交給捷徑，要先解除。"); step(3, "通知要顯示預覽，不然讀不到金額。"); step(4, "把那則通知複製，貼在這裡看讀不讀得到，只試讀不會記。")
                 TextField("您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡", text: $text, axis: .vertical).lineLimit(3...8).padding(.vertical, 10).modifier(Field())
@@ -80,6 +72,29 @@ struct PhonePage: View {
         .onChange(of: text) { _, t in if let w: Words = Core.shared.screen("tryout", ["text": t]) { tried = w.text } }
     }
     private func load() { p = Core.shared.screen("phone") }
+    private var oneTap: some View {
+        box { Text("1　加入捷徑").font(.headline); Text("會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。")
+            let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(recipe) }
+            if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
+        }
+    }
+    /// 分享的捷徑認得的是原本的 App，AltStore 重新簽署後是另一個 App，加了也收不到，所以直接帶著設定
+    private var byHand: some View {
+        box {
+            Text("1　設定自動化").font(.headline)
+            Text("你的 Beep 是用 AltStore 裝的，一鍵捷徑連不到它，要自己設定一次。以前加過的自動化先刪掉。")
+            manual
+            let b = Button("打開捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(URL(string: "shortcuts://")!) }
+            if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
+        }
+    }
+    @ViewBuilder private var manual: some View {
+        Note(text: "需要 iOS 27。各版本的按鈕名稱可能略有差異。")
+        step(1, "點**自動化**，選**通知**。App 加入 **Beep**（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
+        step(2, "在最下面搜尋 **Beep**，選**收下付款通知**。")
+        step(3, "每一格都先放進**通知**（Notification），再點一下那顆藍色的字，選這格要的部分。「收下」後面選 **App**，「通知：」後面選**標題**（Title），最後一格選**內文**（Body）。")
+        step(4, "點自動化旁邊的箭頭，把**啟用**（Enabled）打開。")
+    }
     private func box<C: View>(_ tone: Color = .box, @ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 10, content: c).card(tone) }
     private func more<C: View>(_ t: String, @ViewBuilder _ c: @escaping () -> C) -> some View { DisclosureGroup { VStack(alignment: .leading, spacing: 12, content: c).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10) } label: { Text(t).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading).padding(.vertical, 8) } }
 }
