@@ -23,7 +23,7 @@ const PHONE = window.webkit && window.webkit.messageHandlers && window.webkit.me
 if (PHONE) { document.documentElement.dataset.phone = ''; document.querySelector('meta[name=viewport]').content += ',maximum-scale=1,user-scalable=no'; }
 let last = window.__beepLast || null, passed = window.__beepPassed || 0, setup = '';
 // 設好流程的捷徑分享連結。填上之後，使用者按一下就能加入，不用自己做
-const RECIPE = 'https://www.icloud.com/shortcuts/7de0c6dc76b549719ea0dc075bc9b540';
+const RECIPE = '';
 const KEY = 'beep-book', PREF = 'beep-pref';
 const claude = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
 

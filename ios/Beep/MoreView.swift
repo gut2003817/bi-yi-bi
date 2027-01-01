@@ -1,12 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 設好流程的捷徑分享連結。捷徑認的是 bundle ID，所以 Xcode 裝的和 AltStore 重新簽過的各要一個
-private let recipes = [
-    "com.gut2003817.beep": "https://www.icloud.com/shortcuts/7de0c6dc76b549719ea0dc075bc9b540",
-    "com.gut2003817.beep.7R2DW4LMC7": "https://www.icloud.com/shortcuts/6be2e04bd83045d597454844634c5e1c",
-]
-/// 換別人的帳號簽，兩個連結都連不到，就是 nil
+/// 設好流程的捷徑分享連結，以 bundle ID 對應，因為捷徑認的是它。分享的那份只選 Beep，不要帶自己的銀行
+private let recipes: [String: String] = [:]
+/// 沒有對應的連結就是 nil，改帶手動步驟
 private func recipe(_ id: String) -> URL? { recipes[id].flatMap { URL(string: $0) } }
 
 struct MoreView: View {
@@ -78,7 +75,7 @@ struct PhonePage: View {
     }
     private func load() { p = Core.shared.screen("phone") }
     private func oneTap(_ link: URL) -> some View {
-        box { Text("1　加入捷徑").font(.headline); Text("會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。")
+        box { Text("1　加入捷徑").font(.headline); Text("會打開捷徑，流程都設好了。按「加入捷徑」，把你的銀行和支付 App 加進去，再打開上面的自動化。")
             let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(link) }
             if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
         }
@@ -87,7 +84,7 @@ struct PhonePage: View {
     private var byHand: some View {
         box {
             Text("1　設定自動化").font(.headline)
-            Text("這個 Beep 是重新簽署過的，一鍵捷徑連不到它，要自己設定一次。以前加過的自動化先刪掉。")
+            Text("照下面設定一次就好。以前加過的自動化先刪掉。")
             manual
             let b = Button("打開捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(URL(string: "shortcuts://")!) }
             if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
