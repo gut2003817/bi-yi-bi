@@ -25,9 +25,9 @@ codesign --verify --deep "$app"
 # 手機上的名稱也叫 Beep，寫在 zh-Hant.lproj
 for x in "$app"/PlugIns/*.appex "$app"; do
   name="$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$x/Info.plist")"
-  [[ "$name" =~ ^[A-Za-z0-9]+$ ]] || { echo "$x 的名稱「$name」AltStore 會裝不起來"; exit 1; }
+  [[ "$name" =~ ^[A-Za-z0-9]+$ ]] || { echo "$x 的名稱「${name}」AltStore 會裝不起來"; exit 1; }
   shown="$(plutil -extract CFBundleDisplayName raw "$x/zh-Hant.lproj/InfoPlist.strings")"
-  echo "登記名稱 $name，手機上顯示 $shown"; [ "$shown" = "Beep" ] || exit 1
+  echo "登記名稱 ${name}，手機上顯示 ${shown}"; [ "$shown" = "Beep" ] || exit 1
 done
 
 rm -f "$tmp/Beep.ipa"; (cd "$tmp" && zip -qry Beep.ipa Payload)
