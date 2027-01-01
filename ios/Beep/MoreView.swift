@@ -1,8 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 設好流程的捷徑分享連結
-private let recipe = URL(string: "https://www.icloud.com/shortcuts/7de0c6dc76b549719ea0dc075bc9b540")!
+/// 設好流程的捷徑分享連結。捷徑認的是 bundle ID，所以 Xcode 裝的和 AltStore 重新簽過的各要一個
+private let recipes = [
+    "com.gut2003817.beep": "https://www.icloud.com/shortcuts/7de0c6dc76b549719ea0dc075bc9b540",
+    "com.gut2003817.beep.7R2DW4LMC7": "https://www.icloud.com/shortcuts/6be2e04bd83045d597454844634c5e1c",
+]
+/// 換別人的帳號簽，兩個連結都連不到，就是 nil
+private func recipe(_ id: String) -> URL? { recipes[id].flatMap { URL(string: $0) } }
 
 struct MoreView: View {
     var body: some View {
@@ -35,7 +40,7 @@ struct PhonePage: View {
     @State private var p: Phone?
     @State private var text = ""
     @State private var tried = ""
-    private var resigned: Bool { Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil || ProcessInfo.processInfo.arguments.contains("-resigned") }
+    private var link: URL? { ProcessInfo.processInfo.arguments.contains("-resigned") ? nil : recipe(Bundle.main.bundleIdentifier ?? "") }
     private var fine: Bool { store.trial == .passed || (store.trial == .idle && store.everPassed) }
     private var said: String {
         switch store.trial {
@@ -48,15 +53,15 @@ struct PhonePage: View {
     }
     var body: some View {
         Page {
-            HStack(spacing: 14) { Bee(mood: fine ? .beep : store.trial == .timeout ? .sleep : .hi).frame(width: 78); VStack(alignment: .leading, spacing: 4) { Text(fine ? "通了，之後付款會自己記" : "讓小嗶自己記帳").font(.title3.weight(.heavy)); Note(text: fine ? "下次付款後，回來看看待記錄。" : resigned ? "照下面做一次，之後都不用管。" : "兩步就好，設定一次之後都不用管。") } }
-            if resigned { byHand } else { oneTap }
+            HStack(spacing: 14) { Bee(mood: fine ? .beep : store.trial == .timeout ? .sleep : .hi).frame(width: 78); VStack(alignment: .leading, spacing: 4) { Text(fine ? "通了，之後付款會自己記" : "讓小嗶自己記帳").font(.title3.weight(.heavy)); Note(text: fine ? "下次付款後，回來看看待記錄。" : link == nil ? "照下面做一次，之後都不用管。" : "兩步就好，設定一次之後都不用管。") } }
+            if let link { oneTap(link) } else { byHand }
             box(.sky) { Text("2　測試").font(.headline); Text("按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。")
                 let b = Button(store.trial == .wait ? "等待中" : fine ? "再測一次" : "測試一下") { store.test() }.disabled(store.trial == .wait)
                 if store.trial == .back { b.buttonStyle(MainButton()) } else { b.buttonStyle(PlainBox()) }
                 if !said.isEmpty { Text(said).font(.subheadline).foregroundStyle(store.trial == .denied || store.trial == .timeout ? Color.bad : .soft) }
             }
             box(.paper) { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
-            if !resigned { more("想自己設定，或要多加 App") { manual } }
+            if link != nil { more("想自己設定，或要多加 App") { manual } }
             more("測試通了，但付款沒有進來") {
                 step(1, "那家銀行的 App 要加進自動化。"); step(2, "App 如果用 Face ID 鎖住，通知不會交給捷徑，要先解除。"); step(3, "通知要顯示預覽，不然讀不到金額。"); step(4, "把那則通知複製，貼在這裡看讀不讀得到，只試讀不會記。")
                 TextField("您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡", text: $text, axis: .vertical).lineLimit(3...8).padding(.vertical, 10).modifier(Field())
@@ -72,17 +77,17 @@ struct PhonePage: View {
         .onChange(of: text) { _, t in if let w: Words = Core.shared.screen("tryout", ["text": t]) { tried = w.text } }
     }
     private func load() { p = Core.shared.screen("phone") }
-    private var oneTap: some View {
+    private func oneTap(_ link: URL) -> some View {
         box { Text("1　加入捷徑").font(.headline); Text("會打開捷徑，流程都設好了。按「加入捷徑」，再把上面的自動化打開。")
-            let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(recipe) }
+            let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(link) }
             if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
         }
     }
-    /// 分享的捷徑認得的是原本的 App，AltStore 重新簽署後是另一個 App，加了也收不到，所以直接帶著設定
+    /// 用別的帳號重新簽署後是另一個 App，分享的捷徑加了也收不到，所以直接帶著設定
     private var byHand: some View {
         box {
             Text("1　設定自動化").font(.headline)
-            Text("你的 Beep 是用 AltStore 裝的，一鍵捷徑連不到它，要自己設定一次。以前加過的自動化先刪掉。")
+            Text("這個 Beep 是重新簽署過的，一鍵捷徑連不到它，要自己設定一次。以前加過的自動化先刪掉。")
             manual
             let b = Button("打開捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(URL(string: "shortcuts://")!) }
             if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
