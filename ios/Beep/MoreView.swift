@@ -13,19 +13,19 @@ struct MoreView: View {
                 row(.bring, "從載具發票帶進來", "付現的也有，連買了什麼都知道", "doc.text")
                 row(.bill, "跟帳單對帳", "貼上信用卡或銀行明細，找出漏記和記錯的", "checklist")
                 row(.rules, "分類怎麼猜的", "看你教過它什麼，自己加規則", "tag")
-                row(.data, "資料和外觀", backup, "externaldrive")
-            }
+                row(.data, "資料和外觀", backup, "externaldrive", last: true)
+            }.padding(.horizontal, 16).padding(.vertical, 4).background(Color.box, in: .rect(cornerRadius: 20))
         }
     }
     private var backup: String {
         guard let p = Backup.plan else { return "自動備份還沒開，點進來設定" }
         return p.failed ? "自動備份沒有存成功，點進來看看" : "備份、還原、輔色、清除全部"
     }
-    private func row(_ r: Route, _ a: String, _ b: String, _ icon: String) -> some View {
+    private func row(_ r: Route, _ a: String, _ b: String, _ icon: String, last: Bool = false) -> some View {
         NavigationLink(value: r) {
-            HStack(spacing: 14) { Image(systemName: icon).font(.title3).foregroundStyle(Color.mark).frame(width: 32); VStack(alignment: .leading, spacing: 3) { Text(a).font(.headline); Text(b).font(.footnote).foregroundStyle(Color.soft) }; Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft) }
+            HStack(spacing: 14) { Image(systemName: icon).font(.title3).foregroundStyle(Color.mark).frame(width: 44, height: 44).background(Color.sky, in: .rect(cornerRadius: 13)); VStack(alignment: .leading, spacing: 3) { Text(a).font(.headline); Text(b).font(.footnote).foregroundStyle(Color.soft) }; Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft) }
                 .multilineTextAlignment(.leading).padding(.vertical, 15).contentShape(.rect)
-        }.buttonStyle(.plain).overlay(alignment: .bottom) { Color.rule.frame(height: 1) }
+        }.buttonStyle(.plain).overlay(alignment: .bottom) { if !last { Color.ink.opacity(0.1).frame(height: 1) } }
     }
 }
 
@@ -52,12 +52,12 @@ struct PhonePage: View {
                 let b = Button("一鍵加入捷徑") { UserDefaults.standard.set(true, forKey: "wentOut"); UIApplication.shared.open(recipe) }
                 if fine || store.trial == .back { b.buttonStyle(PlainBox()) } else { b.buttonStyle(MainButton()) }
             }
-            box { Text("2　測試").font(.headline); Text("按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。")
+            box(.sky) { Text("2　測試").font(.headline); Text("按下去之後馬上回到主畫面。小嗶會發一則通知給自己，走完整條路回來才算通。")
                 let b = Button(store.trial == .wait ? "等待中" : fine ? "再測一次" : "測試一下") { store.test() }.disabled(store.trial == .wait)
                 if store.trial == .back { b.buttonStyle(MainButton()) } else { b.buttonStyle(PlainBox()) }
                 if !said.isEmpty { Text(said).font(.subheadline).foregroundStyle(store.trial == .denied || store.trial == .timeout ? Color.bad : .soft) }
             }
-            box { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
+            box(.paper) { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
             more("想自己設定，或要多加 App") {
                 Note(text: "需要 iOS 27。各版本的按鈕名稱可能略有差異。")
                 step(1, "點**自動化**，選**通知**。App 加入**嗶一筆**（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
@@ -80,7 +80,7 @@ struct PhonePage: View {
         .onChange(of: text) { _, t in if let w: Words = Core.shared.screen("tryout", ["text": t]) { tried = w.text } }
     }
     private func load() { p = Core.shared.screen("phone") }
-    private func box<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 10, content: c).padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.box, in: .rect(cornerRadius: 18)) }
+    private func box<C: View>(_ tone: Color = .box, @ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 10, content: c).card(tone) }
     private func more<C: View>(_ t: String, @ViewBuilder _ c: @escaping () -> C) -> some View { DisclosureGroup { VStack(alignment: .leading, spacing: 12, content: c).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10) } label: { Text(t).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading).padding(.vertical, 8) } }
 }
 private func step(_ n: Int, _ t: LocalizedStringKey) -> some View { HStack(alignment: .top, spacing: 10) { Text("\(n)").font(.footnote.weight(.bold)).foregroundStyle(Color.onHoney).frame(width: 24, height: 24).background(Color.honey, in: Hexagon()); Text(t).fixedSize(horizontal: false, vertical: true) } }
@@ -205,11 +205,14 @@ struct DataPage: View {
         Page {
             Text(Core.shared.saved ? "存在這支手機裡。" : "手機空間不夠，剛剛的沒有存到。").font(.headline)
             Text("除了你自己選的備份資料夾，不會傳到別的地方。通知原文留到你按記錄為止，九碼以上的數字會先遮掉。")
-            Head(text: "自動備份"); BackupBox()
+            Head(text: "自動備份"); BackupBox().card()
             Head(text: "手動備份"); Text("目前有 \(count) 筆。備份檔包含所有帳目、規則和預算，請自己收好。")
             HStack { Button("匯出全部") { share = ShareFile("backup") }.buttonStyle(PlainBox()); Button("從備份還原") { choosing = true }.buttonStyle(PlainBox()) }
-            Head(text: "外觀和聲音"); Toggle("記帳時出聲音", isOn: $sound).toggleStyle(BeeToggle())
-            HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
+            Head(text: "外觀和聲音")
+            VStack(spacing: 12) {
+                Toggle("記帳時出聲音", isOn: $sound).toggleStyle(BeeToggle())
+                HStack { Text("輔色"); Spacer(); Chip(text: "灰藍", on: tint != "green") { tint = "" }; Chip(text: "綠色", on: tint == "green") { tint = "green" } }
+            }.card(.sky)
             Head(text: "清除全部"); Text("帳目、規則、習慣和預算都會刪掉，不能復原。")
             Button("清除全部") { sure = true }.buttonStyle(PlainBox()).foregroundStyle(Color.bad)
         }

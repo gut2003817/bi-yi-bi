@@ -21,13 +21,15 @@ struct SpendView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) { Text("NT$").font(.headline).foregroundStyle(Color.soft); Text(s.total).font(.system(size: 46, weight: .black)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1) }
             Note(text: s.sub)
-        }
+        }.card(.sky)
         if s.says.isEmpty { if !s.why.isEmpty { Note(text: s.why) } } else { VStack(alignment: .leading, spacing: 8) { ForEach(s.says, id: \.self) { Text($0) } }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.box, in: .rect(cornerRadius: 18)) }
         ForEach(s.extra, id: \.self) { Note(text: $0) }
 
         Head(text: "花在哪一類")
-        if s.compare { HStack(spacing: 14) { key(.mark, "這個月"); key(.prev, "上個月") }.font(.footnote).foregroundStyle(Color.soft) }
-        VStack(spacing: 2) { ForEach(s.cats) { c in Button { store.path = [.list(ym: s.ym, cat: c.name)] } label: { CatBar(c: c, compare: s.compare) }.buttonStyle(.plain) } }
+        VStack(alignment: .leading, spacing: 2) {
+            if s.compare { HStack(spacing: 14) { key(.mark, "這個月"); key(.prev, "上個月") }.font(.footnote).foregroundStyle(Color.soft) }
+            ForEach(s.cats) { c in Button { store.path = [.list(ym: s.ym, cat: c.name)] } label: { CatBar(c: c, compare: s.compare) }.buttonStyle(.plain) }
+        }.card()
 
         Head(text: "每天花多少")
         Text(picked.flatMap { d in s.days.first { $0.day == d }?.text } ?? s.peak).font(.subheadline.weight(.semibold)).frame(minHeight: 22)
@@ -128,17 +130,21 @@ struct FixedView: View {
             Text("固定扣款").font(.title2.weight(.heavy))
             if let f {
                 if f.empty { VStack(alignment: .leading, spacing: 10) { Bee().frame(width: 110); Text("還沒看到固定扣款").font(.title3.weight(.heavy)); Note(text: "同一家店每個月差不多日子、差不多金額扣兩次，就會出現在這裡。訂閱和帳單都算。") }.padding(.top, 14) } else {
-                    Note(text: "固定要付的，照最近一次的金額，一年約")
-                    HStack(alignment: .firstTextBaseline, spacing: 6) { Text("NT$").font(.headline).foregroundStyle(Color.soft); Text(f.year).font(.system(size: 46, weight: .black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5) }
-                    Note(text: f.month)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Note(text: "固定要付的，照最近一次的金額，一年約")
+                        HStack(alignment: .firstTextBaseline, spacing: 6) { Text("NT$").font(.headline).foregroundStyle(Color.soft); Text(f.year).font(.system(size: 46, weight: .black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5) }
+                        Note(text: f.month)
+                    }.card(.sky)
                     ForEach(f.rises, id: \.name) { r in VStack(alignment: .leading, spacing: 4) { Text(r.name).font(.headline); Text(r.sub).font(.subheadline) }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.comb, in: .rect(cornerRadius: 18)) }
                     Head(text: "接下來")
-                    ForEach(f.list) { x in
-                        DisclosureGroup {
-                            VStack(alignment: .leading, spacing: 10) { Text(x.more).font(.subheadline); Button("這不是固定扣款") { store.act("ignore", ["name": x.name]) }.buttonStyle(PlainBox()) }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
-                        } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(x.name).bold(); Spacer(); Text(x.cash).bold().monospacedDigit() }; Text(x.sub).font(.footnote).foregroundStyle(x.late ? Color.bad : .soft) }.padding(.vertical, 8).foregroundStyle(Color.ink) }
-                        Color.rule.frame(height: 1)
-                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(f.list) { x in
+                            DisclosureGroup {
+                                VStack(alignment: .leading, spacing: 10) { Text(x.more).font(.subheadline); Button("這不是固定扣款") { store.act("ignore", ["name": x.name]) }.buttonStyle(PlainBox()) }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                            } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(x.name).bold(); Spacer(); Text(x.cash).bold().monospacedDigit() }; Text(x.sub).font(.footnote).foregroundStyle(x.late ? Color.bad : .soft) }.padding(.vertical, 8).foregroundStyle(Color.ink) }
+                            if x.id != f.list.last?.id { Color.ink.opacity(0.1).frame(height: 1) }
+                        }
+                    }.card()
                     if !f.stopped.isEmpty { Note(text: f.stopped) }
                 }
             }

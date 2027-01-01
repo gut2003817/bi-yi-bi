@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 顏色和網頁版一樣：主色蜂蜜黃，輔色灰藍，也可以換成綠
+/// 三個顏色照 60／30／10 分：米白當底，蜂蜜黃是卡片和主要按鈕，灰藍（或綠）只放在每頁最該看的一塊
 enum Tint {
     #if WIDGET
     static var green: Bool { Shelf.green }
@@ -22,13 +22,13 @@ extension Color {
     static var ink: Color { Tint.pick((0x22313d, 0xeef2f5), (0x17332a, 0xeef5ec)) }
     static var soft: Color { Tint.pick((0x66727c, 0xa3b0ba), (0x66736b, 0xa4b7ac)) }
     static var rule: Color { Tint.pick((0xebe7da, 0x2b363f), (0xebe7d8, 0x2a3d34)) }
-    static var box: Color { Tint.pick((0xfff6d9, 0x1b242b), (0xfff6d9, 0x1a2a23)) }
-    static var sky: Color { Tint.pick((0xe2ecf3, 0x1e2c37), (0xe0efe6, 0x1b3027)) }
+    static var box: Color { Tint.pick((0xfff6d9, 0x2b2617), (0xfff6d9, 0x2b2617)) }
+    static var sky: Color { Tint.pick((0xd9e7f0, 0x21394a), (0xd8ebdf, 0x1b4031)) }
     static var bad: Color { Tint.pick((0xb5341c, 0xff9d85), (0xb5341c, 0xff9d85)) }
     static var mark: Color { Tint.pick((0x4d6a80, 0xa9c3d5), (0x227353, 0x86d3ab)) }
     static var onMark: Color { Tint.pick((0xffffff, 0x12181d), (0xffffff, 0x111d18)) }
     static var prev: Color { Tint.pick((0xcbd6de, 0x4b5a66), (0xc9d8cd, 0x4a5f54)) }
-    static var comb: Color { Tint.pick((0xffeaa6, 0x28343d), (0xffeaa6, 0x26382d)) }
+    static var comb: Color { Tint.pick((0xffeaa6, 0x40371b), (0xffeaa6, 0x40371b)) }
     static var phones: Color { Tint.pick((0x8db4cc, 0x8db4cc), (0x57c99b, 0x57c99b)) }
     static var line: Color { Tint.pick((0x22313d, 0x0b1216), (0x17332a, 0x0b1216)) }
 }
@@ -55,7 +55,7 @@ struct PlainBox: ButtonStyle {
     var wide = false
     func makeBody(configuration c: Configuration) -> some View {
         c.label.font(.body).foregroundStyle(Color.ink).padding(.horizontal, 15).frame(maxWidth: wide ? .infinity : nil, minHeight: 46)
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule, lineWidth: 1.5)).contentShape(.rect(cornerRadius: 13)).opacity(c.isPressed ? 0.6 : 1)
+            .background(Color.paper, in: .rect(cornerRadius: 13)).overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule, lineWidth: 1.5)).contentShape(.rect(cornerRadius: 13)).opacity(c.isPressed ? 0.6 : 1)
     }
 }
 struct Chip: View {
@@ -92,6 +92,10 @@ struct Page<Content: View>: View {
         ScrollView { VStack(alignment: .leading, spacing: 14) { content }.frame(maxWidth: 640, alignment: .leading).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 48).frame(maxWidth: .infinity) }
             .background(Color.paper).foregroundStyle(Color.ink).scrollDismissesKeyboard(.interactively)
     }
+}
+extension View {
+    /// 一塊有底色的卡片。平常用 box，一頁只留一塊 sky
+    func card(_ c: Color = .box) -> some View { padding(16).frame(maxWidth: .infinity, alignment: .leading).background(c, in: .rect(cornerRadius: 20)) }
 }
 struct Head: View { var text: String; var body: some View { Text(text).font(.title3.weight(.heavy)).padding(.top, 12).accessibilityAddTraits(.isHeader) } }
 struct Note: View { var text: String; var body: some View { Text(text).font(.subheadline).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true) } }

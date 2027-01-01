@@ -32,7 +32,7 @@ private struct Cards: View {
             big(home.spent, .ink)
             GeometryReader { g in bar(g.size.width) }.frame(height: 8)
             small(home.mixText)
-        }.modifier(Box())
+        }.modifier(Box(tone: .box))
     }
     private func bar(_ width: CGFloat) -> some View {
         let gaps = CGFloat(home.mix.count - 1) * 2
@@ -54,12 +54,12 @@ private struct Cards: View {
             small(home.budgetText)
             Spacer(minLength: 0)
         }
-        .modifier(Box())
+        .modifier(Box(tone: .sky))
         .overlay(alignment: .bottomTrailing) { HoneyJar(left: store.honey).spot(.jar, store).padding(12) }
     }
     private func small(_ t: String) -> some View { Text(t).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
     private func big(_ t: String, _ c: Color) -> some View { Text(t).font(.title.weight(.heavy)).foregroundStyle(c).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6) }
-    private struct Box: ViewModifier { func body(content: Content) -> some View { content.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.box, in: .rect(cornerRadius: 20)).contentShape(.rect(cornerRadius: 20)) } }
+    private struct Box: ViewModifier { var tone: Color; func body(content: Content) -> some View { content.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(tone, in: .rect(cornerRadius: 20)).contentShape(.rect(cornerRadius: 20)) } }
 }
 
 /// 週曆和月曆。左右滑也能換
@@ -83,7 +83,7 @@ private struct Week: View {
             Button { step(1) } label: { icon("chevron.right", 38) }
                 .disabled(!home.canNext).opacity(home.canNext ? 1 : 0.35).accessibilityLabel("往後")
             HStack(spacing: 0) { mode("週", false); mode("月", true) }
-                .padding(3).background(Color.box, in: .rect(cornerRadius: 13))
+                .padding(3).background(Color.sky, in: .rect(cornerRadius: 13))
             Button { store.path = [.list(ym: home.ym, cat: "")] } label: { icon("magnifyingglass", 40) }.accessibilityLabel("搜尋和整月明細")
         }.font(.body.weight(.semibold)).foregroundStyle(Color.ink)
     }
