@@ -83,8 +83,13 @@ jobs:
             xcrun simctl terminate "$SIM" com.gut2003817.beep 2>/dev/null || true
             xcrun simctl launch "$SIM" com.gut2003817.beep -sample $2 >/dev/null
             sleep ${3:-7}
-            xcrun simctl io "$SIM" screenshot shot.png 2>/dev/null
-            sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
+            # 機器太忙時 App 還沒畫出來，整張是白的，檔案會很小，就再等一下
+            for _ in 1 2 3 4; do
+              xcrun simctl io "$SIM" screenshot shot.png 2>/dev/null
+              sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg >/dev/null
+              [ "$(stat -f %z shot.jpg)" -gt 20000 ] && break
+              sleep 8
+            done
             echo "SHOT-$1 $(base64 -i shot.jpg | tr -d '\n')"
           }
           shot warm "" 20; shot home ""; shot month -month; shot spend -spend; shot fixed -fixed; shot phone "-phone -ask NO"; shot widgets -widgets; shot data -data; shot more -more; shot backup -backup; shot add "-add -filled"; shot edit -edit

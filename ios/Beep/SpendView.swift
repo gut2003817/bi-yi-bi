@@ -34,10 +34,10 @@ struct SpendView: View {
         Head(text: "每天花多少")
         Text(picked.flatMap { d in s.days.first { $0.day == d }?.text } ?? s.peak).font(.subheadline.weight(.semibold)).frame(minHeight: 22)
         Chart(s.days) { d in
-            BarMark(x: .value("日期", d.day), y: .value("花費", d.sum), width: .ratio(0.7)).foregroundStyle(picked == nil || picked == d.day ? Color.mark : Color.prev).cornerRadius(3).accessibilityLabel(d.text)
+            BarMark(x: .value("日期", d.day), y: .value("花費", d.sum), width: .fixed(7)).foregroundStyle(picked == nil || picked == d.day ? Color.mark : Color.prev).cornerRadius(3).accessibilityLabel(d.text)
         }
         .chartXScale(domain: 0.4...(Double(s.days.count) + 0.6)).chartXSelection(value: $picked)
-        .chartXAxis { AxisMarks(values: [1, 10, 20, s.days.count]) { _ in AxisValueLabel().foregroundStyle(Color.soft) } }
+        .chartXAxis { AxisMarks(values: [1, 10, 20, 30].filter { $0 <= s.days.count }) { _ in AxisValueLabel().foregroundStyle(Color.soft) } }
         .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in AxisGridLine().foregroundStyle(Color.rule); AxisValueLabel().foregroundStyle(Color.soft) } }
         .frame(height: 160)
         if !s.fixed.isEmpty { Note(text: s.fixed) }
