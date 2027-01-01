@@ -60,7 +60,7 @@ struct PhonePage: View {
             box(.paper) { Toggle(isOn: $ask) { VStack(alignment: .leading, spacing: 3) { Text("收到付款就問我要不要記").font(.headline); Text("長按那則通知，可以直接記錄、寫備註或略過，不用打開 App。").font(.footnote).foregroundStyle(Color.soft) } }.toggleStyle(BeeToggle()) }
             more("想自己設定，或要多加 App") {
                 Note(text: "需要 iOS 27。各版本的按鈕名稱可能略有差異。")
-                step(1, "點**自動化**，選**通知**。App 加入 **Beep** （測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
+                step(1, "點**自動化**，選**通知**。App 加入 **Beep**（測試要用）、你的銀行、支付 App 和 LINE，文字篩選都留空。")
                 step(2, "在最下面搜尋 **Beep**，選**收下付款通知**。")
                 step(3, "每一格都先放進**通知**（Notification），再點一下那顆藍色的字，選這格要的部分。「收下」後面選 **App**，「通知：」後面選**標題**（Title），最後一格選**內文**（Body）。")
                 step(4, "點自動化旁邊的箭頭，把**啟用**（Enabled）打開。")
