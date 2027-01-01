@@ -14,6 +14,17 @@ final class BeepTests: XCTestCase {
         return try await i.perform().value
     }
 
+    /// AltStore 拿 Info.plist 的名稱去登記，只收英文和數字
+    func test名稱是英文才裝得起來() throws {
+        let app = Bundle.main
+        let widget = try XCTUnwrap(Bundle(url: app.bundleURL.appending(path: "PlugIns/BeepWidget.appex")))
+        for b in [app, widget] {
+            let raw = try XCTUnwrap(b.infoDictionary?["CFBundleDisplayName"] as? String)
+            XCTAssertNotNil(raw.wholeMatch(of: /[A-Za-z0-9]+/), raw)
+            XCTAssertEqual(b.localizedInfoDictionary?["CFBundleDisplayName"] as? String, "Beep")
+        }
+    }
+
     func test捷徑動作收得到付款() async throws {
         let said = try await send("示範銀行", "消費通知", "您的信用卡末四碼1234消費新臺幣350元，商店:路易莎咖啡")
         XCTAssertEqual(said, "路易莎咖啡 $350"); XCTAssertEqual(home.waiting, 1); XCTAssertEqual(home.cards.first?.cat, "咖啡飲料")
@@ -24,7 +35,7 @@ final class BeepTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: Inbox.bookFile, encoding: .utf8).contains("482913"))
     }
     func test嗶一筆自己的通知不會再記一次() async throws {
-        try await send("嗶一筆", Ask.title, "路易莎咖啡 $350，咖啡飲料\n長按就能直接記錄"); XCTAssertEqual(home.waiting, 0)
+        for name in ["嗶一筆", "Beep"] { try await send(name, Ask.title, "路易莎咖啡 $350，咖啡飲料\n長按就能直接記錄"); XCTAssertEqual(home.waiting, 0) }
         try await send("", "", "\(Ask.title)\n路易莎咖啡 NT$350"); XCTAssertEqual(home.waiting, 0)
     }
     func test測試通知會回報通了_也進待記錄() async throws {

@@ -54,7 +54,7 @@ struct GlanceFace: View {
     private var empty: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !plain { Bee(wear: wear).frame(width: 56) }
-            Text("打開嗶一筆，這裡就會有數字").font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Text("打開 Beep，這裡就會有數字").font(.footnote.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
         }
     }
 

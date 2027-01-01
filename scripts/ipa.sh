@@ -21,6 +21,14 @@ for x in "$app"/PlugIns/*.appex "$app"; do
   codesign -d --entitlements - --xml "$x" 2>/dev/null | grep -q "group.com.gut2003817.beep" || { echo "$x 少了 App Groups"; exit 1; }
 done
 codesign --verify --deep "$app"
+# AltStore 會拿 Info.plist 裡的名稱去跟 Apple 登記，只留英文和數字，全中文會變成空白而裝不起來。
+# 手機上的名稱也叫 Beep，寫在 zh-Hant.lproj
+for x in "$app"/PlugIns/*.appex "$app"; do
+  name="$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$x/Info.plist")"
+  [[ "$name" =~ ^[A-Za-z0-9]+$ ]] || { echo "$x 的名稱「$name」AltStore 會裝不起來"; exit 1; }
+  shown="$(plutil -extract CFBundleDisplayName raw "$x/zh-Hant.lproj/InfoPlist.strings")"
+  echo "登記名稱 $name，手機上顯示 $shown"; [ "$shown" = "Beep" ] || exit 1
+done
 
 rm -f "$tmp/Beep.ipa"; (cd "$tmp" && zip -qry Beep.ipa Payload)
 mv -f "$tmp/Beep.ipa" "$out"
