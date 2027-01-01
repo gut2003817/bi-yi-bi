@@ -146,18 +146,12 @@ struct EditSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { if let r = row { tinted(r); buttons(r) } }
-            .scrollContentBackground(.hidden).background(Color.paper).scrollDismissesKeyboard(.interactively)
+            Form { if let r = row { if r.wait { about(r) }; basics(r); if type == "spend" { splitting }; extras(r); buttons(r) } }
+            .scrollContentBackground(.hidden).background(Color.box.opacity(0.55)).scrollDismissesKeyboard(.interactively)
             .navigationTitle(row?.wait == true ? "記錄這一筆" : "修改這一筆").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
         .presentationBackground(Color.paper)
         .onAppear(perform: load).onChange(of: people.count) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
-    }
-    /// 帳的內容放在蜂蜜黃上，分帳那塊用灰藍，和「記一筆」一樣
-    @ViewBuilder private func tinted(_ r: Entry) -> some View {
-        Group { if r.wait { about(r) }; basics(r) }.listRowBackground(Color.box)
-        if type == "spend" { splitting.listRowBackground(Color.sky) }
-        extras(r).listRowBackground(Color.box)
     }
     private func about(_ r: Entry) -> some View {
         Section {
@@ -220,10 +214,10 @@ struct BudgetSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { ForEach(CATS, id: \.self) { c in LabeledContent(c) { TextField("不設", text: Binding(get: { values[c] ?? "" }, set: { values[c] = $0 })).keyboardType(.numberPad).multilineTextAlignment(.trailing) } } } footer: { Text("空著就是不設。每個月都一樣。") }.listRowBackground(Color.box)
+                Section { ForEach(CATS, id: \.self) { c in LabeledContent(c) { TextField("不設", text: Binding(get: { values[c] ?? "" }, set: { values[c] = $0 })).keyboardType(.numberPad).multilineTextAlignment(.trailing) } } } footer: { Text("空著就是不設。每個月都一樣。") }
                 if !wrong.isEmpty { Text(wrong).foregroundStyle(Color.bad) }
             }
-            .scrollContentBackground(.hidden).background(Color.paper)
+            .scrollContentBackground(.hidden).background(Color.box.opacity(0.55))
             .navigationTitle("每月預算").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("存起來", action: save).bold() } }
         }.presentationBackground(Color.paper)
