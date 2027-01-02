@@ -1,5 +1,5 @@
 // 介面。帳目的計算都在 core/，這裡只負責畫面、存檔和把操作送出去
-import { apply, csv, tsv, owed, shares, cost, summary, exportLearned, TYPE_NAME } from '../core/ledger.js';
+import { apply, csv, tsv, owed, shares, splitSay, cost, summary, exportLearned, TYPE_NAME } from '../core/ledger.js';
 import { CATS, shop, suggest, brand, learn } from '../core/classify.js';
 import { parse } from '../core/parse.js';
 import { tw, stampOf, monthOf, addMonths, monthSpan, dateAt } from '../core/time.js';
@@ -123,8 +123,8 @@ const splitOf = (r, d) => ('split' in d ? d.split : r.split) || null;
 function whoForm(r, d) {
   const type = d.type || r.type; if (type !== 'spend') return '';
   const sp = splitOf(r, d), n = sp ? sp.people.length + 1 : 1, amount = num(d.amount) || r.amount || 0, sh = shares({ type: 'spend', cur: r.cur, amount, split: sp });
-  return `<div class="f"><span>幾個人分</span><div class="step"><button type="button" data-n="-1" aria-label="少一人" ${n < 2 ? 'disabled' : ''}>−</button><b>${n === 1 ? '自己' : `${n} 人`}</b><button type="button" data-n="1" aria-label="多一人" ${n > 19 ? 'disabled' : ''}>+</button><span>${sp ? `每人 ${n0(sh.each)}，我出 ${n0(sh.mine)}` : ''}</span></div>
-  ${sp ? sp.people.map((p, i) => `<div class="who"><input data-who="${i}" id="who${i}" maxlength="12" value="${esc(p.name)}" placeholder="朋友 ${i + 1}" aria-label="第 ${i + 1} 位朋友的名字"><label class="ck"><input type="checkbox" data-paid="${i}" ${p.paid ? 'checked' : ''}>還了</label></div>`).join('') : ''}</div>`;
+  return `<div class="f"><span>幾個人分</span><div class="step"><button type="button" data-n="-1" aria-label="少一人" ${n < 2 ? 'disabled' : ''}>−</button><b>${n === 1 ? '自己' : `${n} 人`}</b><button type="button" data-n="1" aria-label="多一人" ${n > 19 ? 'disabled' : ''}>+</button><span data-say>${splitSay({ type: 'spend', cur: r.cur, amount, split: sp })}</span></div>
+  ${sp ? sp.people.map((p, i) => `<div class="who"><input data-who="${i}" id="who${i}" maxlength="12" value="${esc(p.name)}" placeholder="朋友 ${i + 1}" aria-label="第 ${i + 1} 位朋友的名字"><input data-part="${i}" id="part${i}" inputmode="decimal" value="${p.amount === undefined ? '' : p.amount}" placeholder="${n0(sh.each)}" aria-label="第 ${i + 1} 位朋友要分的錢"><label class="ck"><input type="checkbox" data-paid="${i}" ${p.paid ? 'checked' : ''}>還了</label></div>`).join('') : ''}</div>`;
 }
 function form(r, d, id) {
   const type = d.type || r.type, c = 'cat' in d ? d.cat : r.cat, spend = type === 'spend' || type === 'refund';
@@ -650,7 +650,12 @@ document.addEventListener('input', (e) => {
   if (t.dataset.keep) { keep[t.dataset.keep] = t.value; if (t.id === 'probe') $('probed').textContent = probe(); if (t.id === 'q' && !e.isComposing) draw(); if (t.id === 'bill') { keep.map = null; clearTimeout(draw.bill); draw.bill = setTimeout(draw, t.value.length > 5000 ? 400 : 150); } return; }
   const box = t.closest('[data-form]'); if (!box) return;
   const d = edit, r = rowOf(box.dataset.form); if (!r) return;
-  if (t.dataset.who !== undefined || t.dataset.paid !== undefined) { const i = Number(t.dataset.who ?? t.dataset.paid); d.split = { people: splitOf(r, d).people.map((p, j) => (j !== i ? p : t.dataset.who !== undefined ? { ...p, name: t.value } : { ...p, paid: t.checked })) }; return; }
+  if (t.dataset.part !== undefined) {
+    // 只換旁邊的字，不重畫，不然打到一半游標會跳走
+    const i = Number(t.dataset.part), v = num(t.value); d.split = { people: splitOf(r, d).people.map((p, j) => (j !== i ? p : { ...p, amount: v >= 0 ? v : undefined })) };
+    const x = { type: 'spend', cur: r.cur, amount: num(d.amount) || r.amount || 0, split: d.split }; box.querySelector('[data-say]').textContent = splitSay(x); box.querySelectorAll('[data-part]').forEach((e) => { e.placeholder = n0(shares(x).each); }); return;
+  }
+  if (t.dataset.who !== undefined || t.dataset.paid !== undefined) { const i = Number(t.dataset.who ?? t.dataset.paid); d.split = { people: splitOf(r, d).people.map((p, j) => (j !== i ? p : t.dataset.who !== undefined ? { ...p, name: t.value } : { ...p, paid: t.checked, back: t.checked ? now() : undefined })) }; return; }
   if (!f) return;
   d[f] = t.type === 'checkbox' ? t.checked : t.value;
   if (f === 'amount') { if (splitOf(r, d)) redoSplit(box, r, d); }

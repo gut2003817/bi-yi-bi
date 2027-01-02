@@ -86,7 +86,7 @@ struct ListPage: View {
     var body: some View {
         Page {
             if let l {
-                if !l.owed.isEmpty, q.isEmpty { debts(l) }
+                if !l.owed.isEmpty, q.isEmpty { OwedRow(cash: l.owed, sub: l.owedSub) }
                 if l.found.isEmpty { MonthBar(title: l.title, canNext: l.canNext) { load($0) }; filters } else { Text(l.found).font(.headline) }
                 LazyVStack(alignment: .leading, spacing: 0) { ForEach(l.days) { d in day(d) } }
                 if l.days.isEmpty { Note(text: "這裡沒有紀錄。") }
@@ -110,15 +110,6 @@ struct ListPage: View {
         }
     }
     private func kindChip(_ k: String, _ name: String) -> some View { Chip(text: name, on: kind == k) { kind = k; load(0) } }
-    private func debts(_ l: Listing) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(l.owed).font(.headline)
-            ForEach(l.people) { p in
-                DisclosureGroup { ForEach(p.items) { i in debt(i) } } label: { HStack { Text(p.name).bold(); Spacer(); Text(p.cash).monospacedDigit() } }
-            }
-        }.padding(16).background(Color.box, in: .rect(cornerRadius: 18))
-    }
-    private func debt(_ i: Listing.Debt) -> some View { HStack { Text(i.text).font(.subheadline); Spacer(); Button("還了") { store.act("paid", ["id": i.id, "i": i.i]) }.buttonStyle(PlainBox()) } }
     private func load(_ step: Int) { var a = query; a["step"] = step; if let x: Listing = Core.shared.screen("list", a) { l = x; ym = x.ym } }
 }
 

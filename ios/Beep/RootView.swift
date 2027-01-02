@@ -48,6 +48,7 @@ struct RootView: View {
     @ViewBuilder private func page(_ r: Route) -> some View {
         switch r {
         case let .list(ym, cat): ListPage(ym: ym, cat: cat)
+        case .debts: DebtPage()
         case .phone: PhonePage()
         case .bring: BringPage()
         case .bill: BillPage()
@@ -60,6 +61,7 @@ struct RootView: View {
         let a = ProcessInfo.processInfo.arguments
         if a.contains("-spend") { store.tab = .spend }; if a.contains("-fixed") { store.tab = .fixed }; if a.contains("-more") { store.tab = .more }
         if a.contains("-phone") { store.tab = .more; store.path = [.phone] }; if a.contains("-data") { store.tab = .more; store.path = [.data] }
+        if a.contains("-debts") { store.path = [.debts] }
         if a.contains("-backup") { store.tab = .more; store.path = [.data]; Task { _ = try? await Backup.shared.choose(.documentsDirectory); await Backup.shared.run(.now) } }
         if a.contains("-scoop") { Task { for i in 0..<4 { try? await Task.sleep(for: .seconds(4)); if i % 2 == 0, let c = store.home?.cards.first { store.record(c) } else { store.adding = true } } } }
         if a.contains("-add") { store.adding = true }; if a.contains("-month") { store.monthly = true; store.reload() }; if a.contains("-edit") { store.editing = store.home?.cards.last?.id }

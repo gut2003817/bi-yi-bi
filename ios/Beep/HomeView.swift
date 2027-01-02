@@ -8,7 +8,7 @@ struct HomeView: View {
                 hopping
                 Text("嗶一筆").font(.title.weight(.black))
             }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            if let h = store.home { Cards(home: h); Week(home: h); Today(home: h) }
+            if let h = store.home { Cards(home: h); if !h.owed.isEmpty { OwedRow(cash: h.owed, sub: h.owedSub) }; Week(home: h); Today(home: h) }
         }
     }
     private var hopping: some View {

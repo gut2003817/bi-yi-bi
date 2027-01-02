@@ -10,10 +10,24 @@ struct Home: Codable {
     var day, ym, title: String; var isToday, canNext: Bool
     var spentTitle, spent: String; var mix: [Double]; var mixText: String
     var budget, budgetText: String; var jar: Double; var over, capped: Bool
-    var days: [Day]; var dayTitle, daySum: String; var lines: [Line]; var any, used: Bool
+    var days: [Day]; var dayTitle, daySum: String; var lines: [Line]; var any, used: Bool; var owed, owedSub: String
     var waiting: Int; var cards: [Card]; var groups: [Pile]; var sure: Int
 }
-struct Person: Codable { var name: String; var paid: Bool }
+/// 分帳的一個人。amount 是自己填的金額，沒填就平分；back 是哪天還的
+struct Person: Codable, Equatable {
+    var name = "", paid = false; var amount: Double?; var back: Double?
+    var dict: [String: Any] {
+        var d: [String: Any] = ["name": name, "paid": paid]
+        if let amount { d["amount"] = amount }; if let back { d["back"] = back }
+        return d
+    }
+}
+struct Share: Codable { var text = "", over = false, auto = "0"; var friends: [String] = [] }
+struct Debts: Codable {
+    struct D: Codable, Identifiable { var id: String; var i: Int; var shop, cash, sub: String; var key: String { "\(id)#\(i)" } }
+    struct Friend: Codable, Identifiable { var id, name: String; var named, clear: Bool; var cash: String; var open, back: [D]; var backText: String }
+    var empty: Bool; var total, sub: String; var people: [Friend]
+}
 struct Item: Codable { var name, cash: String }
 struct Same: Codable, Identifiable { var id, text: String }
 struct Entry: Codable {
@@ -34,9 +48,7 @@ struct Spend: Codable {
 struct Budgets: Codable { struct B: Codable, Identifiable { var name: String; var value: Int; var id: String { name } }; var list: [B] }
 struct Listing: Codable {
     struct D: Codable, Identifiable { var title: String; var lines: [Line]; var id: String { title } }
-    struct Debt: Codable, Identifiable { var id, text: String; var i: Int }
-    struct Friend: Codable, Identifiable { var name, cash: String; var items: [Debt]; var id: String { name + cash } }
-    var ym, title: String; var canNext: Bool; var found: String; var days: [D]; var owed: String; var people: [Friend]
+    var ym, title: String; var canNext: Bool; var found: String; var days: [D]; var owed, owedSub: String
 }
 struct Fixed: Codable {
     struct Rise: Codable { var name, sub: String }

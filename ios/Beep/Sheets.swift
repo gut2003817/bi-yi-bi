@@ -18,7 +18,7 @@ struct AddSheet: View {
     @State private var text = ""
     @State private var wrong = ""
     @State private var people: [Person] = []
-    @State private var share = ""
+    @State private var share = Share()
     @State private var hint = Hint(cat: "", why: "", usual: [])
     @FocusState private var on: Bool
 
@@ -34,7 +34,7 @@ struct AddSheet: View {
         }
         .presentationDetents([.large]).presentationBackground(Color.paper)
         .onAppear { look(); on = true; demo() }.onChange(of: shop) { _, _ in look() }
-        .onChange(of: people.count) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
+        .onChange(of: people) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
     }
     private var cat: String { picked.isEmpty ? hint.cat : picked }
 
@@ -58,8 +58,8 @@ struct AddSheet: View {
         line("storefront", "在哪裡花的", $shop)
         if !hint.usual.isEmpty, shop.isEmpty { Flow { ForEach(hint.usual, id: \.self) { x in Chip(text: x, on: false, rest: .sky) { shop = x } } } }
         VStack(alignment: .leading, spacing: 10) {
-            SplitRows(people: $people)
-            if !share.isEmpty { Text(share).font(.subheadline.weight(.semibold)).foregroundStyle(Color.mark) }
+            SplitRows(people: $people, share: share)
+            if !share.text.isEmpty { Text(share.text).font(.subheadline.weight(.semibold)).foregroundStyle(share.over ? Color.bad : .mark) }
         }
         .padding(.horizontal, 16).padding(.vertical, 11).background(Color.sky, in: .rect(cornerRadius: 20))
         VStack(alignment: .leading, spacing: 10) {
@@ -85,11 +85,11 @@ struct AddSheet: View {
             Button(pasting ? "嗶，讀進來" : "嗶，記下來", action: save).buttonStyle(MainButton(wide: true))
         }.padding(.horizontal, 16).padding(.vertical, 10).background(Color.paper)
     }
-    private func split() { if let w: Words = Core.shared.screen("share", ["amount": number(amount) ?? 0, "people": people.count, "cur": "TWD"]) { share = w.text } }
+    private func split() { share = people.share(number(amount) ?? 0, "TWD") }
     private func demo() {
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments; guard a.contains("-filled") || a.contains("-scoop") else { return }
-        amount = "520"; shop = "阿義小館"; people = [Person(name: "小美", paid: false), Person(name: "", paid: false)]
+        amount = "520"; shop = "阿義小館"; people = [Person(name: "小美", amount: 200), Person()]
         if a.contains("-scoop") { Task { try? await Task.sleep(for: .seconds(1.5)); save() } }
         #endif
     }
@@ -102,24 +102,58 @@ struct AddSheet: View {
             r = store.act("bring", ["text": text], beep: true, quiet: true)
         } else {
             var a: [String: Any] = ["amount": number(amount) ?? 0, "merchant": shop, "cat": picked, "note": note, "day": store.day]
-            if !people.isEmpty { a["split"] = ["people": people.map { ["name": $0.name, "paid": $0.paid] as [String: Any] }] as [String: Any] }
+            if !people.isEmpty { a["split"] = ["people": people.map(\.dict)] as [String: Any] }
             r = store.act("add", a, beep: true, quiet: true)
         }
         if let e = r.error { wrong = e } else { store.tab = .book; dismiss() }
     }
 }
-/// 幾個人分。「記一筆」和「修改這一筆」共用
+private extension [Person] {
+    /// 每人分多少由核心算，這裡只拿來顯示
+    func share(_ amount: Double, _ cur: String) -> Share { Core.shared.screen("share", ["amount": amount, "people": map(\.dict), "cur": cur]) ?? Share() }
+}
+/// 幾個人分、每個人分多少。「記一筆」和「修改這一筆」共用
 struct SplitRows: View {
     @Binding var people: [Person]
+    var share: Share
     private var head: Binding<Int> {
-        Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person(name: "", paid: false)) } else if !people.isEmpty { people.removeLast() } })
+        Binding(get: { people.count + 1 }, set: { n in if n > people.count + 1 { people.append(Person()) } else if !people.isEmpty { people.removeLast() } })
     }
     private func name(_ i: Int) -> Binding<String> { Binding(get: { i < people.count ? people[i].name : "" }, set: { if i < people.count { people[i].name = String($0.prefix(12)) } }) }
-    private func paid(_ i: Int) -> Binding<Bool> { Binding(get: { i < people.count && people[i].paid }, set: { if i < people.count { people[i].paid = $0 } }) }
+    private func part(_ i: Int) -> Binding<Double?> { Binding(get: { i < people.count ? people[i].amount : nil }, set: { if i < people.count { people[i].amount = $0 } }) }
+    private func paid(_ i: Int) -> Binding<Bool> {
+        Binding(get: { i < people.count && people[i].paid },
+                set: { on in if i < people.count { people[i].paid = on; people[i].back = on ? (Date.now.timeIntervalSince1970 * 1000).rounded() : nil } })
+    }
     var body: some View {
         Stepper(value: head, in: 1...20) { HStack { Text("幾個人分"); Spacer(); Text(people.isEmpty ? "自己" : "\(people.count + 1) 人").foregroundStyle(Color.soft) } }
-        ForEach(people.indices, id: \.self) { i in HStack { TextField("朋友 \(i + 1)", text: name(i)); Toggle("還了", isOn: paid(i)).fixedSize() } }
+        ForEach(people.indices, id: \.self) { i in person(i) }
+        if !share.friends.isEmpty { Flow { ForEach(share.friends, id: \.self) { n in Chip(text: n, on: false, rest: .paper) { fill(n) } } } }
+        if !people.isEmpty { Text("金額空著就平分，填了其他人會自動重算。").font(.footnote).foregroundStyle(Color.soft) }
     }
+    private func person(_ i: Int) -> some View {
+        HStack(spacing: 10) {
+            TextField("朋友 \(i + 1)", text: name(i)).accessibilityLabel("第 \(i + 1) 位朋友的名字")
+            PartField(value: part(i), auto: share.auto).accessibilityLabel("第 \(i + 1) 位朋友要分的錢")
+            Toggle("還了", isOn: paid(i)).fixedSize()
+        }
+    }
+    /// 點常一起分的人，填進第一個還沒寫名字的
+    private func fill(_ n: String) { if let i = people.firstIndex(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) { people[i].name = n } }
+}
+/// 一個人要分的錢。打字時留著原本的字，不然小數點會被吃掉
+private struct PartField: View {
+    @Binding var value: Double?
+    var auto: String
+    @State private var text = ""
+    var body: some View {
+        TextField(auto, text: $text).keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+            .padding(.horizontal, 10).frame(width: 84, height: 38).background(Color.paper, in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 1.5))
+            .onAppear(perform: pull).onChange(of: value) { _, _ in pull() }
+            .onChange(of: text) { _, t in let n = number(t); if n != value { value = n } }
+    }
+    private func pull() { if number(text) != value { text = value.map(plain) ?? "" } }
 }
 struct Field: ViewModifier {
     func body(content: Content) -> some View { content.padding(.horizontal, 14).frame(minHeight: 50).overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule, lineWidth: 1.5)) }
@@ -139,7 +173,7 @@ struct EditSheet: View {
     @State private var claim = false
     @State private var note = ""
     @State private var people: [Person] = []
-    @State private var share = ""
+    @State private var share = Share()
     @State private var wrong = ""
     @State private var raw = false
     private var spendish: Bool { type == "spend" || type == "refund" }
@@ -151,7 +185,7 @@ struct EditSheet: View {
             .navigationTitle(row?.wait == true ? "記錄這一筆" : "修改這一筆").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
         .presentationBackground(Color.paper)
-        .onAppear(perform: load).onChange(of: people.count) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
+        .onAppear(perform: load).onChange(of: people) { _, _ in split() }.onChange(of: amount) { _, _ in split() }
     }
     private func about(_ r: Entry) -> some View {
         Section {
@@ -173,9 +207,9 @@ struct EditSheet: View {
     }
     private var splitting: some View {
         Section {
-            SplitRows(people: $people)
+            SplitRows(people: $people, share: share)
             Toggle("之後要報帳，先不算我的花費", isOn: $claim).toggleStyle(BeeToggle())
-        } footer: { Text(share) }
+        } footer: { Text(share.text).foregroundStyle(share.over ? Color.bad : .soft) }
     }
     @ViewBuilder private func extras(_ r: Entry) -> some View {
         if !r.items.isEmpty { Section("買了什麼") { ForEach(Array(r.items.enumerated()), id: \.offset) { _, x in LabeledContent(x.name, value: x.cash) } } }
@@ -193,12 +227,12 @@ struct EditSheet: View {
         let d = store.drafts[id]
         shop = r.merchant; cat = d?.cat ?? r.cat; amount = r.amount > 0 ? plain(r.amount) : ""; type = r.type; at = Date(timeIntervalSince1970: r.at / 1000); claim = r.claim; note = d?.note ?? r.note; people = r.people; row = r; split()
     }
-    private func split() { if let w: Words = Core.shared.screen("share", ["amount": number(amount) ?? 0, "people": people.count, "cur": row?.cur ?? "TWD"]) { share = w.text } }
+    private func split() { share = people.share(number(amount) ?? 0, row?.cur ?? "TWD") }
     private func save() {
         guard let r = row else { return }
         guard let n = number(amount), n > 0 else { wrong = "金額要大於 0"; return }
         var p: [String: Any] = ["merchant": shop, "cat": spendish ? cat : "", "amount": n, "type": type, "claim": type == "spend" && claim, "note": note]
-        p["split"] = people.isEmpty || type != "spend" ? NSNull() : ["people": people.map { ["name": $0.name, "paid": $0.paid] as [String: Any] }] as [String: Any]
+        p["split"] = people.isEmpty || type != "spend" ? NSNull() : ["people": people.map(\.dict)] as [String: Any]
         // 沒動過時間就不要送，不然只有日期的帳會被當成有時間
         let ms = (at.timeIntervalSince1970 * 1000).rounded(); if abs(ms - r.at) >= 1000 { p["at"] = ms; p["noTime"] = false }
         let out = store.act("confirm", ["id": id, "patch": p], beep: r.wait, quiet: true)

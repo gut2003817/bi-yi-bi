@@ -11,6 +11,7 @@ struct MoreView: View {
         Page {
             Text("更多").font(.title2.weight(.heavy))
             VStack(spacing: 0) {
+                row(.debts, "誰還沒還我", "每個人欠多少、還了哪幾筆", "person.2")
                 row(.phone, "自動收付款通知", "設定捷徑、看有沒有通", "bell.badge")
                 row(.bring, "從載具發票帶進來", "付現的也有，連買了什麼都知道", "doc.text")
                 row(.bill, "跟帳單對帳", "貼上信用卡或銀行明細，找出漏記和記錯的", "checklist")

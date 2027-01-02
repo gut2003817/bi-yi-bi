@@ -572,17 +572,36 @@ const put = (state, row) => ({ ...state, rows: state.rows.map((r) => (r.id === r
 
 // 備註可能是電話或訂單編號，只遮像卡號的長度
 const hideCard = (s) => clean(s).replace(/(?<!\d)\d(?:[ .-]?\d){12,18}(?!\d)/g, (m) => '****' + m.replace(/\D/g, '').slice(-4));
-// 分帳：只記別人有誰、還了沒。每人多少由金額算出來，改金額時才不會兜不攏
+// 分帳：記別人有誰、還了沒。自己填過的金額記在 amount，沒填的由總額算出來，改總額時才不會兜不攏。
+// back 是哪天還的。舊帳沒有這兩欄，照樣平分
+const cents = (n) => Math.round(n * 100) / 100;
 function tidySplit(s) {
-  const p = s && Array.isArray(s.people) ? s.people.slice(0, 19).map((x) => ({ name: clean(x && x.name).slice(0, 12), paid: !!x && x.paid === true })) : [];
+  const p = s && Array.isArray(s.people) ? s.people.slice(0, 19).map((x) => {
+    const o = { name: clean(x && x.name).slice(0, 12), paid: !!x && x.paid === true };
+    if (x && Number.isFinite(x.amount) && x.amount >= 0 && x.amount <= 1e8) o.amount = cents(x.amount);
+    if (o.paid && Number.isFinite(x.back) && x.back > 0) o.back = x.back;
+    return o;
+  }) : [];
   return p.length ? { people: p } : null;
 }
-// 除不盡的零頭算自己的，台幣不會出現小數
+const friendsOf = (r) => (r.type === 'spend' && r.split ? r.split.people : []);
+const fixedSum = (P) => cents(P.reduce((a, p) => a + (p.amount === undefined ? 0 : p.amount), 0));
+// 先扣掉填好的，剩下的由沒填的人和自己平分。除不盡的零頭算自己的，台幣不會出現小數
 function shares(r) {
-  const n = r.type === 'spend' && r.split ? r.split.people.length : 0;
+  const P = friendsOf(r), free = P.filter((p) => p.amount === undefined).length, fixed = fixedSum(P);
   const unit = r.cur === 'TWD' || r.cur === 'JPY' || r.cur === 'KRW' ? 1 : 100;
-  const each = n ? Math.floor((r.amount * unit) / (n + 1)) / unit : 0;
-  return { each, mine: Math.round((r.amount - each * n) * 100) / 100 };
+  const each = free ? Math.floor(cents(Math.max(0, r.amount - fixed) * unit) / (free + 1)) / unit : 0;
+  return { each, mine: Math.max(0, cents(r.amount - fixed - each * free)) };
+}
+// 每個朋友各要給多少，順序和名單一樣
+function portions(r) { const { each } = shares(r); return friendsOf(r).map((p) => (p.amount === undefined ? each : p.amount)); }
+const splitOver = (r) => fixedSum(friendsOf(r)) > r.amount;
+const OVER = '分給別人的錢比這筆還多';
+function splitSay(r) {
+  const P = friendsOf(r), { each, mine } = shares(r), n = (v) => v.toLocaleString('en-US');
+  if (!P.length) return '';
+  if (r.amount > 0 && splitOver(r)) return `${OVER}，多了 ${n(cents(fixedSum(P) - r.amount))}`;
+  return P.some((p) => p.amount !== undefined) ? `朋友一共 ${n(cents(portions(r).reduce((a, v) => a + v, 0)))}，我出 ${n(mine)}` : `每人 ${n(each)}，我出 ${n(mine)}`;
 }
 // 這一筆真正算我花的錢，退款是負的
 const cost = (r) => (r.type === 'refund' ? -r.amount : shares(r).mine);
@@ -590,8 +609,9 @@ function owed(rows) {
   const by = new Map();
   for (const r of rows) {
     if (r.status !== 'done' || r.type !== 'spend' || !r.split) continue;
-    const { each } = shares(r);
+    const part = portions(r);
     r.split.people.forEach((p, i) => {
+      const each = part[i];
       if (p.paid || !each) return;
       const k = `${p.name}|${r.cur}`, o = by.get(k) || { name: p.name, cur: r.cur, total: 0, items: [] };
       o.total = Math.round((o.total + each) * 100) / 100;
@@ -626,6 +646,7 @@ function confirm(state, id, patch) {
   if (patch && 'amount' in patch && !('amount' in fix)) return { state, error: '金額要大於 0' };
   const row = { ...r, ...fix, status: 'done', raw: '', flag: '' };
   if (!(row.amount > 0)) return { state, error: '先填金額' };
+  if (splitOver(row)) return { state, error: OVER };
   const counts = row.type === 'spend' || row.type === 'refund';
   if (counts && !row.cat) return { state, error: '先選一個分類' };
   if (!counts) row.cat = '';
@@ -685,7 +706,7 @@ function tsv(rows) {
 // CSV 給 Excel 和其他記帳工具用。開頭的 BOM 讓 Excel 認出是 UTF-8，不然中文會變亂碼
 function csv(rows) {
   const q = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`}${p.paid ? '已還' : '未還'}`).join('、') : '');
+  const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`} ${portions(r)[i] || 0} ${p.paid ? '已還' : '未還'}`).join('、') : '');
   const text = [2, 3, 8, 9, 11];
   return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註', '發票號碼', '買了什麼'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note, r.inv || '', (r.items || []).map(([n, v]) => `${n} ${v}`).join('、')])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
 }
@@ -847,7 +868,9 @@ function apply(state, op, a, now) {
   if (op === 'paid') {
     const r = state.rows.find((x) => x.id === a.id);
     if (!r || !r.split || !r.split.people[a.i]) return { state, error: '找不到這個人' };
-    return { state: put(state, { ...r, split: { people: r.split.people.map((p, i) => (i === a.i ? { ...p, paid: a.on === true } : p)) } }) };
+    // 記下哪天還的。復原時把原本的日子帶回來，原本沒記的就還是沒有
+    const on = a.on === true, back = on ? (a.back === undefined ? now : a.back) : undefined;
+    return { state: put(state, { ...r, split: tidySplit({ people: r.split.people.map((p, i) => (i === a.i ? { ...p, paid: on, back } : p)) }) }) };
   }
   if (op === 'budget') {
     const n = Math.round(Number(a.amount)), b = { ...state.budgets };
@@ -1420,6 +1443,29 @@ function groups(P) {
   return [...g.values()].map((o) => ({ ...o, cash: '$' + n0(Math.round(o.sum)) })).sort((a, b) => (a.cat ? 1 : 0) - (b.cat ? 1 : 0) || b.ids.length - a.ids.length || (a.id < b.id ? -1 : 1));
 }
 
+// 誰欠我、誰還過。一個名字一個人，還清的排後面
+function debts(s) {
+  const by = new Map(), add = (o, k, cur, v) => { o[k][cur] = Math.round(((o[k][cur] || 0) + v) * 100) / 100; };
+  for (const r of s.rows) {
+    if (r.status !== 'done' || r.type !== 'spend' || !r.split) continue;
+    portions(r).forEach((v, i) => {
+      if (!v) return;
+      const p = r.split.people[i], o = by.get(p.name) || { name: p.name, due: {}, got: {}, open: [], back: [] };
+      add(o, p.paid ? 'got' : 'due', r.cur, v); (p.paid ? o.back : o.open).push({ r, i, v, at: p.back || 0 }); by.set(p.name, o);
+    });
+  }
+  const list = [...by.values()], due = {};
+  for (const o of list) { o.open.sort((a, b) => b.r.at - a.r.at); o.back.sort((a, b) => (b.at || b.r.at) - (a.at || a.r.at)); for (const [c, v] of Object.entries(o.due)) due[c] = Math.round(((due[c] || 0) + v) * 100) / 100; }
+  list.sort((a, b) => (a.open.length ? 0 : 1) - (b.open.length ? 0 : 1) || (b.due.TWD || 0) - (a.due.TWD || 0) || (a.name < b.name ? -1 : 1));
+  return { list, due: sums(due), count: list.reduce((n, o) => n + o.open.length, 0), who: list.filter((o) => o.open.length).length };
+}
+// 外幣不換算，台幣排前面
+const sums = (m) => Object.entries(m).sort((a, b) => (a[0] === 'TWD' ? 0 : 1) - (b[0] === 'TWD' ? 0 : 1) || (a[0] < b[0] ? -1 : 1)).map(([cur, v]) => cash({ cur }, v)).join('、');
+const pals = (s) => {
+  const n = {}; for (const r of s.rows) if (r.status !== 'dropped' && r.split) for (const p of r.split.people) if (p.name && p.name !== '__proto__') n[p.name] = (n[p.name] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a] || (a < b ? -1 : 1)).slice(0, 8);
+};
+
 const SCREENS = {
   home(s, q, now) {
     const today = dayOf(now), rows = live(s);
@@ -1434,13 +1480,13 @@ const SCREENS = {
     const keys = q.monthly ? Array.from({ length: Math.ceil((lead + s0.days) / 7) * 7 }, (_, i) => dayOf(s0.from + (i - lead) * DAY + DAY / 2)) : Array.from({ length: 7 }, (_, i) => dayOf(noon(sel) + (i - p.dow) * DAY));
     const list = rows.filter((r) => dayOf(r.at) === sel).sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.at - a.at);
     const spent = Math.round(list.filter((r) => r.status === 'done' && r.cur === 'TWD' && !r.claim && spendish(r)).reduce((a, r) => a + cost(r), 0));
-    const C = m.cats.filter((c) => c.now > 0), sum = C.reduce((a, c) => a + c.now, 0) || 1, P = waiting(s), G = groups(P), sure = G.filter((g) => g.cat && g.known);
+    const C = m.cats.filter((c) => c.now > 0), sum = C.reduce((a, c) => a + c.now, 0) || 1, P = waiting(s), G = groups(P), sure = G.filter((g) => g.cat && g.known), D = debts(s);
     return {
       day: sel === today ? '' : sel, ym: cur, title: `${p.y === tw(now).y ? '' : `${p.y} 年 `}${p.m} 月`, isToday: sel === today, canNext: q.monthly ? cur < today.slice(0, 7) : keys[6] < today,
       spentTitle: `${p.m} 月花了`, spent: n0(Math.round(m.total)), mix: C.slice(0, 6).map((c) => c.now / sum), mixText: C.length ? C.slice(0, 2).map((c) => c.name).join('、') + '最多' : '還沒有紀錄',
       budget: limit ? n0(left) : '還沒設', budgetText: limit ? `一共 ${n0(limit)}` : '按這裡設定', jar: limit ? Math.max(0, Math.min(1, left / limit)) : 0, over: left < 0, capped: limit > 0,
       days: keys.map((k) => ({ id: k, n: Number(k.slice(8)), out: k.slice(0, 7) !== cur, now: k === today, on: k === sel, later: k > today, done: !!(by[k] || {}).done, wait: !!(by[k] || {}).wait, label: `${Number(k.slice(5, 7))} 月 ${Number(k.slice(8))} 日${by[k] && by[k].done ? `，${by[k].done} 筆` : ''}${by[k] && by[k].wait ? `，${by[k].wait} 筆待記錄` : ''}` })),
-      dayTitle: sel === today ? '今天' : `${p.m} 月 ${p.d} 日`, daySum: spent ? `共 $${n0(spent)}` : '', lines: list.map(line), any: rows.length > 0, used: s.rows.length > 0,
+      dayTitle: sel === today ? '今天' : `${p.m} 月 ${p.d} 日`, daySum: spent ? `共 $${n0(spent)}` : '', lines: list.map(line), any: rows.length > 0, used: s.rows.length > 0, owed: D.due, owedSub: D.count ? `${D.count} 筆還沒還` : '',
       waiting: P.length, cards: P.slice(0, 60).map((r) => card(s, r, now)), groups: G.slice(0, 60), sure: sure.length > 1 ? sure.reduce((a, g) => a + g.ids.length, 0) : 0,
     };
   },
@@ -1455,7 +1501,19 @@ const SCREENS = {
     const x = suggest(q.name || '', s.learned, s.rules);
     return { cat: x.cat, why: (q.name || '').trim() ? x.why : '', usual: usual(s.rows, now) };
   },
-  share(s, q) { const n = q.people || 0, x = shares({ type: 'spend', cur: q.cur || 'TWD', amount: q.amount || 0, split: n ? { people: Array.from({ length: n }, () => ({ name: '', paid: false })) } : null }); return { text: n ? `每人 ${n0(x.each)}，我出 ${n0(x.mine)}` : '' }; },
+  // 正在填的分帳：每人自動算出多少、合起來對不對、常一起分的人
+  share(s, q) {
+    const r = { type: 'spend', cur: q.cur || 'TWD', amount: q.amount || 0, split: tidySplit({ people: q.people }) }, has = new Set((q.people || []).map((p) => (p.name || '').trim()));
+    return { text: splitSay(r), over: r.amount > 0 && splitOver(r), auto: n0(shares(r).each), friends: has.has('') ? pals(s).filter((n) => !has.has(n)) : [] };
+  },
+  debts(s, q, now) {
+    const D = debts(s), y = tw(now).y, day = (t) => (tw(t).y === y ? '' : `${tw(t).y}/`) + md(t);
+    const it = (x) => ({ id: x.r.id, i: x.i, shop: shopName(x.r), cash: cash(x.r, x.v), sub: x.r.split.people[x.i].paid ? (x.at ? `${day(x.at)} 還的` : '已經還了') + `，${day(x.r.at)} 的帳` : `${day(x.r.at)}，整筆 ${cash(x.r)}` });
+    return {
+      empty: !D.list.length, total: D.due || '$0', sub: D.count ? `${D.who} 個人，${D.count} 筆還沒還` : '大家都還清了',
+      people: D.list.map((o) => ({ id: o.name, name: o.name || '沒寫名字', named: !!o.name, clear: !o.open.length, cash: sums(o.due) || '還清了', open: o.open.map(it), back: o.back.map(it), backText: o.back.length ? `已經還了 ${o.back.length} 筆，${sums(o.got)}` : '' })),
+    };
+  },
   spend(s, q, now) {
     let ym = q.ym || monthOf(now); if (q.step) ym = addMonths(ym, q.step); if (ym > monthOf(now)) ym = monthOf(now);
     const rows = s.rows, m = monthReport(rows, ym, now), sp = monthSpan(ym), sum = summary(rows, sp.y, sp.m - 1), F = recurring(rows, now, s.ignore);
@@ -1476,11 +1534,11 @@ const SCREENS = {
   budgets(s) { return { list: CATS.map((name) => ({ name, value: (s.budgets || {})[name] || 0 })) }; },
   list(s, q, now) {
     let ym = q.ym || monthOf(now); if (q.step) ym = addMonths(ym, q.step); if (ym > monthOf(now)) ym = monthOf(now);
-    const R = found(s, { ...q, ym }), O = owed(s.rows), sp = monthSpan(ym), T = O.filter((o) => o.cur === 'TWD'), out = [], search = !!(q.q || '').trim();
+    const R = found(s, { ...q, ym }), D = debts(s), sp = monthSpan(ym), out = [], search = !!(q.q || '').trim();
     for (const r of R) { const p = tw(r.at), k = `${search ? `${p.y} 年 ` : ''}${p.m} 月 ${p.d} 日`; if (!out.length || out[out.length - 1].title !== k) out.push({ title: k, lines: [] }); out[out.length - 1].lines.push(line(r)); }
     return {
       ym, title: `${sp.y} 年 ${sp.m} 月`, canNext: ym < monthOf(now), found: search ? `找到 ${R.length} 筆，共 $${n0(Math.round(R.filter((r) => r.status === 'done' && r.cur === 'TWD' && spendish(r)).reduce((a, r) => a + cost(r), 0)))}` : '', days: out,
-      owed: O.length ? `別人還欠你 ${T.length ? '$' + n0(T.reduce((a, o) => a + o.total, 0)) : '一些外幣'}` : '', people: O.map((o) => ({ name: o.name || '沒寫名字', cash: cash(o, o.total), items: o.items.map((i) => ({ id: i.id, i: i.i, text: `${md(i.at)} ${i.merchant || '沒寫店名'}，${cash(o, i.each)}` })) })),
+      owed: D.due, owedSub: D.count ? `${D.count} 筆還沒還` : '',
     };
   },
   fixed(s, q, now) {
@@ -1565,6 +1623,7 @@ function openBook(text) {
     add(a, now) {
       const name = (a.merchant || '').trim(), cat = a.cat || suggest(name, s.learned, s.rules).cat;
       if (!(a.amount > 0)) return { error: '先填金額' }; if (!cat) return { error: '選一個分類，下次去這家就會自己填' };
+      if (splitOver({ type: 'spend', amount: a.amount, split: tidySplit(a.split) })) return { error: OVER };
       const L = s.learned, r = run('add', { patch: { amount: a.amount, merchant: name, note: a.note || '', ...(a.day && a.day !== dayOf(now) ? { at: noon(a.day), noTime: true } : {}) } }, now); if (r.error) return r;
       const was = row(r.id), h = habit(was, name, cat, L), x = run('confirm', { id: r.id, patch: { cat, ...(a.split ? { split: a.split } : {}) } }, now); if (x.error) return x;
       return { say: `嗶！${name || '這筆'} $${n0(a.amount)}，${cat}`, undo: [{ op: 'drop', a: { id: r.id } }, back(was, h)] };
@@ -1575,7 +1634,16 @@ function openBook(text) {
       return { say: `${n} 筆記好了`, undo: u };
     },
     join(a, now) { const x = row(a.id), y = row(a.into), r = run('join', a, now); return r.error ? r : { say: '併成一筆了', undo: [back(y), back(x)] }; },
-    paid(a, now) { const r = run('paid', { ...a, on: true }, now); return r.error ? r : { say: '記下來了', undo: [{ op: 'paid', a: { ...a, on: false } }] }; },
+    paid(a, now) {
+      const was = ((row(a.id) || {}).split || { people: [] }).people[a.i], on = a.on !== false, r = run('paid', { id: a.id, i: a.i, on }, now);
+      return r.error ? r : { say: on ? `${was.name || '朋友'}還了，記下來了` : '改回還沒還', undo: [{ op: 'paid', a: { id: a.id, i: a.i, on: !on, back: was.back || 0 } }] };
+    },
+    settle(a, now) {
+      const o = debts(s).list.find((x) => x.name === a.name); if (!o || !o.open.length) return { error: '這個人沒有欠你的帳' };
+      const say = `${o.name || '朋友'}還清了，${sums(o.due)}`, undo = o.open.map((x) => ({ op: 'paid', a: { id: x.r.id, i: x.i, on: false } }));
+      for (const x of o.open) { const r = run('paid', { id: x.r.id, i: x.i, on: true }, now); if (r.error) return r; }
+      return { say, undo };
+    },
     budgets(a, now) { for (const x of a.list) if (x.value !== ((s.budgets || {})[x.name] || 0)) { const r = run('budget', { cat: x.name, amount: x.value }, now); if (r.error) return { error: `${x.name}：${r.error}` }; } return { say: '預算存好了' }; },
     ignore(a, now) { const r = run('ignore', { name: a.name, on: true }, now); return r.error ? r : { say: `${a.name} 不算固定扣款了`, undo: [{ op: 'ignore', a: { name: a.name, on: false } }] }; },
     rule(a, now) { if (!a.cat) return { error: '先選一個分類' }; const r = run('rule', a, now); return r.error ? r : { say: `規則加好了${r.dropped ? `，${r.dropped} 家店的舊習慣改照這條` : ''}` }; },

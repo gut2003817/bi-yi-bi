@@ -122,6 +122,16 @@ test('分帳：零頭算自己的，台幣沒有小數，外幣到分', () => {
   A.deepEqual(L.shares(have({ split: p(2) })), { each: 33, mine: 34 }); A.deepEqual(L.shares(have({ cur: 'USD', amount: 10, split: p(2) })), { each: 3.33, mine: 3.34 });
   A.deepEqual(L.shares(have({ type: 'refund', split: p(2) })), { each: 0, mine: 100 }); A.deepEqual(L.shares(have({ amount: 1, split: p(3) })), { each: 0, mine: 1 }); A.equal(L.tidySplit({ people: [] }), null);
 });
+test('分帳：可以填每個人的錢，沒填的平分剩下的；填超過會擋', () => {
+  const p = (...x) => ({ people: x.map((amount) => ({ name: '', paid: false, ...(amount === null ? {} : { amount }) })) });
+  const x = have({ amount: 900, split: p(400, null) }); A.deepEqual(L.portions(x), [400, 250]); A.equal(L.cost(x), 250); A.equal(L.splitSay(x), '朋友一共 650，我出 250');
+  const all = have({ amount: 900, split: p(500, 400) }); A.equal(L.cost(all), 0); A.equal(L.splitOver(all), false); A.deepEqual(L.portions(have({ amount: 900, split: p(0, null) })), [0, 450]);
+  const usd = have({ cur: 'USD', amount: 10.1, split: p(3.33, null) }); A.deepEqual(L.portions(usd), [3.33, 3.38]); A.equal(L.cost(usd), 3.39);
+  const s = { ...L.empty(), rows: [have({ id: 'x', amount: 300 })] }; A.match(L.confirm(s, 'x', { split: p(200, 101) }).error, /比這筆還多/); A.equal(L.confirm(s, 'x', { split: p(200, 100) }).error, undefined);
+  // 之後金額被帳單改小，統計也不能變成負的
+  A.equal(L.cost(have({ amount: 100, split: p(200) })), 0);
+  A.deepEqual(L.tidySplit({ people: [{ name: '甲', amount: -1, paid: false, back: 5 }, { name: '乙', amount: '5', paid: true, back: 5 }, { name: '丙', amount: null }] }), { people: [{ name: '甲', paid: false }, { name: '乙', paid: true, back: 5 }, { name: '丙', paid: false }] });
+});
 test('誰欠我：同一人加總、還了就扣掉、待確認和刪掉的不算', () => {
   const w = (...x) => ({ people: x.map(([name, paid]) => ({ name, paid: !!paid })) });
   let s = { ...L.empty(), rows: [have({ id: 'x', amount: 300, split: w(['小安'], ['阿哲']) }), have({ amount: 100, split: w(['小安']) }), have({ status: 'pending', split: w(['小安']) }), have({ status: 'dropped', split: w(['小安']) })] };
@@ -158,7 +168,7 @@ test('預算：只收現有分類和合理數字，填 0 是拿掉', () => {
 });
 test('CSV：防公式、引號與逗號、中文開頭標記、自己負擔的金額', () => {
   const x = L.csv([have({ merchant: '=HYPERLINK("http://x","a")', note: '甲,乙\n丙', split: { people: [{ name: '+小安', paid: false }] } }), have({ merchant: '@cmd', note: '-1+1', claim: true })]);
-  const [h, a, b] = x.split('\r\n'); A.equal(h[0], '\ufeff'); A.match(a, /"'=HYPERLINK\(""http:\/\/x"",""a""\)"/); A.match(a, /,100,50,,'\+小安未還,"甲,乙 丙",,$/); A.match(b, /'@cmd.*,100,0,是,,'-1\+1,,$/);
+  const [h, a, b] = x.split('\r\n'); A.equal(h[0], '\ufeff'); A.match(a, /"'=HYPERLINK\(""http:\/\/x"",""a""\)"/); A.match(a, /,100,50,,'\+小安 50 未還,"甲,乙 丙",,$/); A.match(b, /'@cmd.*,100,0,是,,'-1\+1,,$/);
 });
 
 test('App 的測試通知：進待記錄，但不猜分類、不說重複、記了也不學', () => {

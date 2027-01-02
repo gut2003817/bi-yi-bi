@@ -573,17 +573,36 @@ const put = (state, row) => ({ ...state, rows: state.rows.map((r) => (r.id === r
 
 // 備註可能是電話或訂單編號，只遮像卡號的長度
 const hideCard = (s) => clean(s).replace(/(?<!\d)\d(?:[ .-]?\d){12,18}(?!\d)/g, (m) => '****' + m.replace(/\D/g, '').slice(-4));
-// 分帳：只記別人有誰、還了沒。每人多少由金額算出來，改金額時才不會兜不攏
+// 分帳：記別人有誰、還了沒。自己填過的金額記在 amount，沒填的由總額算出來，改總額時才不會兜不攏。
+// back 是哪天還的。舊帳沒有這兩欄，照樣平分
+const cents = (n) => Math.round(n * 100) / 100;
 function tidySplit(s) {
-  const p = s && Array.isArray(s.people) ? s.people.slice(0, 19).map((x) => ({ name: clean(x && x.name).slice(0, 12), paid: !!x && x.paid === true })) : [];
+  const p = s && Array.isArray(s.people) ? s.people.slice(0, 19).map((x) => {
+    const o = { name: clean(x && x.name).slice(0, 12), paid: !!x && x.paid === true };
+    if (x && Number.isFinite(x.amount) && x.amount >= 0 && x.amount <= 1e8) o.amount = cents(x.amount);
+    if (o.paid && Number.isFinite(x.back) && x.back > 0) o.back = x.back;
+    return o;
+  }) : [];
   return p.length ? { people: p } : null;
 }
-// 除不盡的零頭算自己的，台幣不會出現小數
+const friendsOf = (r) => (r.type === 'spend' && r.split ? r.split.people : []);
+const fixedSum = (P) => cents(P.reduce((a, p) => a + (p.amount === undefined ? 0 : p.amount), 0));
+// 先扣掉填好的，剩下的由沒填的人和自己平分。除不盡的零頭算自己的，台幣不會出現小數
 function shares(r) {
-  const n = r.type === 'spend' && r.split ? r.split.people.length : 0;
+  const P = friendsOf(r), free = P.filter((p) => p.amount === undefined).length, fixed = fixedSum(P);
   const unit = r.cur === 'TWD' || r.cur === 'JPY' || r.cur === 'KRW' ? 1 : 100;
-  const each = n ? Math.floor((r.amount * unit) / (n + 1)) / unit : 0;
-  return { each, mine: Math.round((r.amount - each * n) * 100) / 100 };
+  const each = free ? Math.floor(cents(Math.max(0, r.amount - fixed) * unit) / (free + 1)) / unit : 0;
+  return { each, mine: Math.max(0, cents(r.amount - fixed - each * free)) };
+}
+// 每個朋友各要給多少，順序和名單一樣
+function portions(r) { const { each } = shares(r); return friendsOf(r).map((p) => (p.amount === undefined ? each : p.amount)); }
+const splitOver = (r) => fixedSum(friendsOf(r)) > r.amount;
+const OVER = '分給別人的錢比這筆還多';
+function splitSay(r) {
+  const P = friendsOf(r), { each, mine } = shares(r), n = (v) => v.toLocaleString('en-US');
+  if (!P.length) return '';
+  if (r.amount > 0 && splitOver(r)) return `${OVER}，多了 ${n(cents(fixedSum(P) - r.amount))}`;
+  return P.some((p) => p.amount !== undefined) ? `朋友一共 ${n(cents(portions(r).reduce((a, v) => a + v, 0)))}，我出 ${n(mine)}` : `每人 ${n(each)}，我出 ${n(mine)}`;
 }
 // 這一筆真正算我花的錢，退款是負的
 const cost = (r) => (r.type === 'refund' ? -r.amount : shares(r).mine);
@@ -591,8 +610,9 @@ function owed(rows) {
   const by = new Map();
   for (const r of rows) {
     if (r.status !== 'done' || r.type !== 'spend' || !r.split) continue;
-    const { each } = shares(r);
+    const part = portions(r);
     r.split.people.forEach((p, i) => {
+      const each = part[i];
       if (p.paid || !each) return;
       const k = `${p.name}|${r.cur}`, o = by.get(k) || { name: p.name, cur: r.cur, total: 0, items: [] };
       o.total = Math.round((o.total + each) * 100) / 100;
@@ -627,6 +647,7 @@ function confirm(state, id, patch) {
   if (patch && 'amount' in patch && !('amount' in fix)) return { state, error: '金額要大於 0' };
   const row = { ...r, ...fix, status: 'done', raw: '', flag: '' };
   if (!(row.amount > 0)) return { state, error: '先填金額' };
+  if (splitOver(row)) return { state, error: OVER };
   const counts = row.type === 'spend' || row.type === 'refund';
   if (counts && !row.cat) return { state, error: '先選一個分類' };
   if (!counts) row.cat = '';
@@ -686,7 +707,7 @@ function tsv(rows) {
 // CSV 給 Excel 和其他記帳工具用。開頭的 BOM 讓 Excel 認出是 UTF-8，不然中文會變亂碼
 function csv(rows) {
   const q = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`}${p.paid ? '已還' : '未還'}`).join('、') : '');
+  const who = (r) => (r.split ? r.split.people.map((p, i) => `${p.name || `朋友${i + 1}`} ${portions(r)[i] || 0} ${p.paid ? '已還' : '未還'}`).join('、') : '');
   const text = [2, 3, 8, 9, 11];
   return '\ufeff' + [['時間', '類型', '店家', '分類', '幣別', '金額', '自己負擔', '報帳', '分帳', '備註', '發票號碼', '買了什麼'], ...rows.map((r) => [stampOf(r.at), TYPE_NAME[r.type], r.merchant, r.cat, r.cur, r.amount, r.claim ? 0 : r.type === 'spend' ? cost(r) : '', r.claim ? '是' : '', who(r), r.note, r.inv || '', (r.items || []).map(([n, v]) => `${n} ${v}`).join('、')])].map((r) => r.map((v, i) => q(cell(v, text.includes(i)))).join(',')).join('\r\n');
 }
@@ -848,7 +869,9 @@ function apply(state, op, a, now) {
   if (op === 'paid') {
     const r = state.rows.find((x) => x.id === a.id);
     if (!r || !r.split || !r.split.people[a.i]) return { state, error: '找不到這個人' };
-    return { state: put(state, { ...r, split: { people: r.split.people.map((p, i) => (i === a.i ? { ...p, paid: a.on === true } : p)) } }) };
+    // 記下哪天還的。復原時把原本的日子帶回來，原本沒記的就還是沒有
+    const on = a.on === true, back = on ? (a.back === undefined ? now : a.back) : undefined;
+    return { state: put(state, { ...r, split: tidySplit({ people: r.split.people.map((p, i) => (i === a.i ? { ...p, paid: on, back } : p)) }) }) };
   }
   if (op === 'budget') {
     const n = Math.round(Number(a.amount)), b = { ...state.budgets };

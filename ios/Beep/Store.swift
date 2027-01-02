@@ -3,7 +3,7 @@ import SwiftUI
 import UserNotifications
 
 enum Tab { case book, spend, fixed, more }
-enum Route: Hashable { case list(ym: String, cat: String), phone, bring, bill, rules, data }
+enum Route: Hashable { case list(ym: String, cat: String), debts, phone, bring, bill, rules, data }
 struct Toast: Equatable { var text: String; var undo: String? }
 struct Draft { var cat: String?; var note: String? }
 

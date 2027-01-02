@@ -39,7 +39,7 @@ test('舊帳本照樣打得開；壞掉的檔案會說出來，不會當成空�
 });
 test('示範帳本走過每一頁，都有內容而且沒有 undefined', () => {
   const b = load(JSON.stringify(demoBook(now))); b.act('bring', { text: demoInvoices(now) });
-  const P = b.see('home').cards; const pages = { home: {}, spend: {}, list: {}, fixed: {}, rules: { probe: '巷口咖啡' }, phone: {}, data: {}, budgets: {}, bill: { text: DEMO_BILL(now) }, row: { id: P[0].id }, add: { name: '路易莎' }, tryout: { text: '消費 60 元，商店:阿土伯' }, share: { amount: 100, people: 2 } };
+  const P = b.see('home').cards; const pages = { home: {}, spend: {}, list: {}, fixed: {}, rules: { probe: '巷口咖啡' }, phone: {}, data: {}, budgets: {}, bill: { text: DEMO_BILL(now) }, row: { id: P[0].id }, add: { name: '路易莎' }, tryout: { text: '消費 60 元，商店:阿土伯' }, share: { amount: 100, people: [{ name: '' }, { name: '小美' }] }, debts: {} };
   for (const [n, q] of Object.entries(pages)) { const t = JSON.stringify(b.see(n, q)); A.ok(t.length > 10, n); A.ok(!/undefined|NaN|\[object/.test(t), n + t.match(/.{40}(undefined|NaN|\[object).{20}/)?.[0]); }
   A.equal(b.see('spend').empty, false); A.ok(b.see('fixed').list.length); A.ok(b.see('bill', pages.bill).result); A.equal(b.see('share', pages.share).text, '每人 33，我出 34');
   A.match(b.file('csv', {}).text, /店家/); const s = b.file('backup').text; A.match(load().act('restore', { text: s }).say, /還原好了/); A.equal(b.see('list', { q: '咖啡' }).days.length > 0, true);
@@ -55,6 +55,30 @@ test('刪掉花費會把蜂蜜放回去，復原會再舀走，略過待記錄�
 });
 test('記一筆時就分帳：只算我那份，也查得到誰還沒還', () => {
   const b = load(), r = b.act('add', { amount: 900, merchant: '阿義小館', cat: '餐飲', split: { people: [{ name: '小美', paid: false }, { name: '', paid: false }] } });
-  A.equal(r.error, undefined); A.equal(b.see('home').spent, '300'); A.equal(b.see('list').people.length, 2);
+  A.equal(r.error, undefined); A.equal(b.see('home').spent, '300'); A.equal(b.see('debts').people.length, 2);
   b.act('undo', { list: r.undo }); A.equal(b.see('home').spent, '0'); A.equal(b.see('home').any, false);
+});
+const meal = (b, amount, merchant, people, day) => b.act('add', { amount, merchant, cat: '餐飲', day, split: { people: people.map(([name, n, paid]) => ({ name, paid: !!paid, ...(n === undefined ? {} : { amount: n }) })) } });
+test('欠款頁：照人加總，還一筆、全部還、改回沒還都能復原', () => {
+  const b = load(); A.equal(b.see('debts').empty, true); A.equal(b.see('home').owed, '');
+  meal(b, 900, '阿義小館', [['小美', 400], ['阿哲']], '2026-12-28'); meal(b, 300, '巷口麵', [['小美']], '2026-12-29');
+  let d = b.see('debts'); A.equal(d.total, '$800'); A.equal(d.sub, '2 個人，3 筆還沒還'); A.deepEqual(d.people.map((p) => [p.name, p.cash, p.open.length]), [['小美', '$550', 2], ['阿哲', '$250', 1]]);
+  A.deepEqual(d.people[0].open.map((x) => [x.shop, x.cash, x.sub]), [['巷口麵', '$150', '12/29，整筆 $300'], ['阿義小館', '$400', '12/28，整筆 $900']]);
+  A.deepEqual([b.see('home').owed, b.see('home').owedSub, b.see('list').owed], ['$800', '3 筆還沒還', '$800']); A.equal(b.see('home').spent, '400');
+  const x = d.people[0].open[1], r = b.act('paid', { id: x.id, i: x.i }); A.equal(r.say, '小美還了，記下來了');
+  d = b.see('debts'); A.equal(d.people[1].name, '小美'); A.equal(d.people[1].cash, '$150'); A.equal(d.people[1].backText, '已經還了 1 筆，$400'); A.equal(d.people[1].back[0].sub, '12/30 還的，12/28 的帳'); A.equal(b.see('home').spent, '400', '還錢不影響我花的');
+  const u = b.act('paid', { id: x.id, i: x.i, on: false }, now + 3 * 864e5); A.equal(b.see('debts').total, '$800'); b.act('undo', { list: u.undo }, now + 3 * 864e5); A.equal(b.see('debts').people[1].back[0].sub, '12/30 還的，12/28 的帳', '還的日子也要一起回來');
+  b.act('undo', { list: r.undo }); const all = b.act('settle', { name: '小美' }); A.equal(all.say, '小美還清了，$550'); d = b.see('debts'); A.equal(d.people[1].clear, true); A.equal(d.people[1].cash, '還清了'); A.equal(d.total, '$250');
+  b.act('undo', { list: all.undo }); A.equal(b.see('debts').total, '$800'); A.match(b.act('settle', { name: '沒這個人' }).error, /沒有/);
+});
+test('分的錢超過總額不會存，也不會留下半筆帳', () => {
+  const b = load(); A.match(meal(b, 100, '巷口麵', [['小美', 150]]).error, /比這筆還多/); A.equal(b.book().rows.length, 0);
+  const s = b.see('share', { amount: 100, people: [{ name: '小美', amount: 150 }] }); A.equal(s.over, true); A.match(s.text, /多了 50/);
+  meal(b, 100, '巷口麵', [['小美', 30]]); A.deepEqual(b.see('share', { amount: 100, people: [{ name: '' }] }).friends, ['小美']); A.deepEqual(b.see('share', { amount: 100, people: [{ name: '' }, { name: '小美' }] }).friends, []);
+});
+test('舊帳本和舊備份的分帳照樣平分，已經還的也在；新備份帶得走每人的金額', () => {
+  const old = { v: 1, rows: [{ id: 'm1', hash: 'm1', at: now - 864e5, status: 'done', type: 'spend', amount: 1000, cur: 'TWD', merchant: '火鍋', cat: '餐飲', how: '', why: '', card: '', apps: ['手動'], claim: false, note: '', raw: '', flag: '', split: { people: [{ name: '小安', paid: true }, { name: '阿哲', paid: false }] }, b: 1, f: {} }], learned: {}, skipped: [], budgets: {}, rules: {}, ignore: {}, clk: {}, wiped: 0, hi: 1 };
+  const a = load(JSON.stringify(old)), c = load(); A.equal(a.ok, true); c.act('restore', { text: JSON.stringify({ app: 'beep-backup', v: 2, state: old }) });
+  for (const b of [a, c]) { const d = b.see('debts'); A.deepEqual(d.people.map((p) => [p.name, p.cash]), [['阿哲', '$333'], ['小安', '還清了']]); A.equal(d.people[1].back[0].sub, '已經還了，12/29 的帳'); }
+  meal(a, 900, '阿義小館', [['小美', 400, true]]); const n = load(); n.act('restore', { text: a.file('backup').text }); A.deepEqual(n.see('debts'), a.see('debts'));
 });

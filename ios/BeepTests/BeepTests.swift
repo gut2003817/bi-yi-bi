@@ -74,7 +74,7 @@ final class BeepTests: XCTestCase {
     func test每一頁都讀得出來() throws {
         Sample.fill()
         let c = Core.shared
-        XCTAssertNotNil(c.screen("spend") as Spend?); XCTAssertNotNil(c.screen("list") as Listing?); XCTAssertNotNil(c.screen("fixed") as Fixed?); XCTAssertNotNil(c.screen("rules") as Rules?); XCTAssertNotNil(c.screen("phone") as Phone?); XCTAssertNotNil(c.screen("budgets") as Budgets?); XCTAssertNotNil(c.screen("data") as Count?)
+        XCTAssertNotNil(c.screen("spend") as Spend?); XCTAssertNotNil(c.screen("list") as Listing?); XCTAssertNotNil(c.screen("fixed") as Fixed?); XCTAssertNotNil(c.screen("rules") as Rules?); XCTAssertNotNil(c.screen("phone") as Phone?); XCTAssertNotNil(c.screen("budgets") as Budgets?); XCTAssertNotNil(c.screen("data") as Count?); XCTAssertNotNil(c.screen("debts") as Debts?); XCTAssertNotNil(c.screen("share", ["amount": 100, "people": [Person().dict]]) as Share?)
         XCTAssertNotNil(c.screen("row", ["id": home.cards[0].id]) as Entry?); XCTAssertNotNil(c.screen("bill", ["text": ""]) as Bill?)
         let b: Bill? = c.screen("bill", ["text": "12/03　統一超商　85\n12/04　全聯　120"]); XCTAssertEqual(b?.result?.billOnly.count, 2)
         XCTAssertNotNil(c.file("csv")); XCTAssertNotNil(c.file("backup")); XCTAssertNotNil(c.file("rules"))
@@ -139,7 +139,19 @@ final class BeepTests: XCTestCase {
     func test記一筆就能分帳() throws {
         let r = Core.shared.act("add", ["amount": 900, "merchant": "阿義小館", "cat": "餐飲", "split": ["people": [["name": "小美", "paid": false], ["name": "", "paid": false]]]])
         XCTAssertNil(r?.error); XCTAssertEqual(home.spent, "300")
-        let l: Listing = try XCTUnwrap(Core.shared.screen("list")); XCTAssertEqual(l.people.count, 2)
+        let d: Debts = try XCTUnwrap(Core.shared.screen("debts")); XCTAssertEqual(d.people.count, 2); XCTAssertEqual(home.owed, "$600")
+    }
+    @MainActor func test每個人分不同的錢_還了和復原() throws {
+        let s = Store(), people = [Person(name: "小美", amount: 400), Person(name: "阿哲")]
+        XCTAssertNotNil(s.act("add", ["amount": 300, "merchant": "阿義小館", "cat": "餐飲", "split": ["people": people.map(\.dict)]]).error, "分出去的比總額多")
+        XCTAssertNil(s.act("add", ["amount": 900, "merchant": "阿義小館", "cat": "餐飲", "split": ["people": people.map(\.dict)]]).error); XCTAssertEqual(s.home?.spent, "250")
+        func debts() throws -> Debts { try XCTUnwrap(Core.shared.screen("debts")) }
+        XCTAssertEqual(try debts().people.map(\.cash), ["$400", "$250"])
+        // 打開來再存一次，金額要還在
+        let x = try XCTUnwrap(try debts().people.first?.open.first), e: Entry = try XCTUnwrap(Core.shared.screen("row", ["id": x.id])); XCTAssertEqual(e.people, people)
+        s.act("paid", ["id": x.id, "i": x.i]); XCTAssertEqual(try debts().total, "$250"); XCTAssertEqual(try debts().people.last?.back.count, 1)
+        s.undo(try XCTUnwrap(s.toast?.undo)); XCTAssertEqual(try debts().total, "$650")
+        s.act("settle", ["name": "小美"]); Core.shared.reopen(); XCTAssertEqual(try debts().total, "$250")
     }
     func test用AltStore裝也找得到共用的櫃子() {
         let base = Shelf.base, id = "com.gut2003817.beep"
