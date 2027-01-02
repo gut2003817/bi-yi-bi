@@ -5,11 +5,21 @@ struct HomeView: View {
     var body: some View {
         Page {
             HStack(spacing: 8) {
-                hopping
-                Text("嗶一筆").font(.title.weight(.black))
-            }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            if let h = store.home { Cards(home: h); if !h.owed.isEmpty { OwedRow(cash: h.owed, sub: h.owedSub) }; Week(home: h); Today(home: h) }
+                HStack(spacing: 8) { hopping; Text("嗶一筆").font(.title.weight(.black)).fixedSize() }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if let h = store.home, !h.owed.isEmpty { owed(h) }
+            }
+            if let h = store.home { Cards(home: h); Week(home: h); Today(home: h) }
         }
+    }
+    /// 有人還沒還錢才出現。放在標題旁邊，不把週曆往下擠
+    private func owed(_ h: Home) -> some View {
+        Button { store.path = [.debts] } label: {
+            HStack(spacing: 6) { Image(systemName: "person.2"); Text("欠我 \(h.owed)").monospacedDigit().lineLimit(1).minimumScaleFactor(0.7) }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color.box, in: .capsule).contentShape(.capsule)
+        }.buttonStyle(.plain).accessibilityLabel("別人還欠我 \(h.owed)，\(h.owedSub)")
     }
     private var hopping: some View {
         let ys: [CGFloat] = [0, -9, 0]
